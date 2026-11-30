@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildProductJsonLd, type ShopProductJsonLdInput } from './product-jsonld'
+import { buildProductJsonLd, capVariantMembers, variantPropertiesFor, type ShopProductJsonLdInput, type ShopProductVariantInput } from './product-jsonld'
 
 const base: ShopProductJsonLdInput = {
   name: 'Eclipse Plus Task Chair',
@@ -175,5 +175,162 @@ describe('buildProductJsonLd', () => {
     expect(spec.priceType).toBe('https://schema.org/StrikethroughPrice')
     expect(spec.price).toBe('187.00')
     expect(spec.priceCurrency).toBe('GBP')
+  })
+})
+
+describe('a listing published as a ProductGroup', () => {
+  const variant = (over: Partial<ShopProductVariantInput> = {}): ShopProductVariantInput => ({
+    name: 'Eclipse Plus Task Chair - Loop Arms, Black',
+    choices: [
+      { option: 'Arm Option', value: 'Loop Arms' },
+      { option: 'Upholstery Colour', value: 'Black' },
+      { option: 'Back Colour', value: 'Grey' },
+    ],
+    url: 'https://example.test/chair?arm-option=loop-arms&upholstery-colour=black&back-colour=grey',
+    sku: 'EP-LA-BLK',
+    images: ['https://example.test/loop-black.webp'],
+    price: '151.20',
+    availability: 'https://schema.org/InStock',
+    ...over,
+  })
+  const grouped = (over: Partial<ShopProductJsonLdInput> = {}, variants = [variant()]) =>
+    build({
+      url: 'https://example.test/chair',
+      price: null,
+      lowPrice: '120.00',
+      highPrice: '160.00',
+      offerCount: 2,
+      variantGroup: { groupId: 'prod_1', options: ['Arm Option', 'Upholstery Colour', 'Back Colour'], variants },
+      ...over,
+    })
+
+  it('is a ProductGroup with an id, variesBy and its variants', () => {
+    const out = grouped()
+    expect(out['@type']).toBe('ProductGroup')
+    expect(out['@id']).toBe('https://example.test/chair#product')
+    expect(out.productGroupID).toBe('prod_1')
+    expect(out.variesBy).toEqual(['https://schema.org/color'])
+    expect(out.hasVariant).toHaveLength(1)
+  })
+
+  it('carries no url and no offers of its own - those live on the variants', () => {
+    const out = grouped()
+    expect(out.url).toBeUndefined()
+    expect(out.offers).toBeUndefined()
+  })
+
+  it('publishes each variant as a Product with its own price, address and code', () => {
+    const v = grouped().hasVariant[0]
+    expect(v['@type']).toBe('Product')
+    expect(v['@id']).toBe(`${variant().url}#product`)
+    expect(v.name).toBe('Eclipse Plus Task Chair - Loop Arms, Black')
+    expect(v.sku).toBe('EP-LA-BLK')
+    expect(v.url).toBe(variant().url)
+    expect(v.image).toEqual(['https://example.test/loop-black.webp'])
+    expect(v.inProductGroupWithID).toBe('prod_1')
+    expect(v.offers).toEqual({
+      '@type': 'Offer',
+      price: '151.20',
+      priceCurrency: 'GBP',
+      availability: 'https://schema.org/InStock',
+      url: variant().url,
+    })
+  })
+
+  it('maps the first colour option onto color and keeps the rest as additional properties', () => {
+    const v = grouped().hasVariant[0]
+    expect(v.color).toBe('Black')
+    expect(v.additionalProperty).toEqual([
+      { '@type': 'PropertyValue', name: 'Arm Option', value: 'Loop Arms' },
+      { '@type': 'PropertyValue', name: 'Back Colour', value: 'Grey' },
+    ])
+  })
+
+  it('omits variesBy when no option is one Google recognises', () => {
+    const out = grouped(
+      { variantGroup: { groupId: 'prod_1', options: ['Arm Option'], variants: [variant({ choices: [{ option: 'Arm Option', value: 'Loop Arms' }] })] } },
+    )
+    expect(out.variesBy).toBeUndefined()
+    expect(out.hasVariant[0].additionalProperty).toEqual([{ '@type': 'PropertyValue', name: 'Arm Option', value: 'Loop Arms' }])
+  })
+
+  it('writes the delivery services out once and points every other offer at them', () => {
+    const out = grouped(
+      {
+        shipping: [{ label: 'Standard', price: '0.00', handlingDays: 1, transitDays: 3 }],
+        shippingCountry: 'GB',
+        nonReturnableNote: 'Made to order.',
+      },
+      [variant(), variant({ url: 'https://example.test/chair?arm-option=no-arms' })],
+    )
+    const [first, second] = out.hasVariant
+    expect(first.offers.shippingDetails[0]['@id']).toBe('https://example.test/chair#shipping-1')
+    expect(first.offers.shippingDetails[0]['@type']).toBe('OfferShippingDetails')
+    expect(first.offers.hasMerchantReturnPolicy).toMatchObject({ '@id': 'https://example.test/chair#returns', '@type': 'MerchantReturnPolicy' })
+    expect(second.offers.shippingDetails).toEqual([{ '@id': 'https://example.test/chair#shipping-1' }])
+    expect(second.offers.hasMerchantReturnPolicy).toEqual({ '@id': 'https://example.test/chair#returns' })
+  })
+
+  it('publishes a variant strikethrough beside its own price', () => {
+    const v = grouped({}, [variant({ strikethrough: '168.00' })]).hasVariant[0]
+    expect(v.offers.priceSpecification).toEqual({
+      '@type': 'UnitPriceSpecification',
+      priceType: 'https://schema.org/StrikethroughPrice',
+      price: '168.00',
+      priceCurrency: 'GBP',
+    })
+  })
+
+  it('withholds every variant price where the shop hides its prices', () => {
+    const v = grouped({ hidePrices: true }, [variant({ strikethrough: '168.00' })]).hasVariant[0]
+    expect(v.offers.price).toBeUndefined()
+    expect(v.offers.priceCurrency).toBeUndefined()
+    expect(v.offers.priceSpecification).toBeUndefined()
+    expect(v.offers.availability).toBe('https://schema.org/InStock')
+  })
+
+  it('repeats brand on a variant only where it differs from the group', () => {
+    const out = grouped({ identifiers: { brand: 'Dynamic', condition: 'NewCondition' } }, [
+      variant({ identifiers: { brand: 'Dynamic', gtin: '5012345678900', condition: 'NewCondition' } }),
+      variant({ identifiers: { brand: 'Other', mpn: 'X1' } }),
+    ])
+    expect(out.brand).toEqual({ '@type': 'Brand', name: 'Dynamic' })
+    expect(out.hasVariant[0].brand).toBeUndefined()
+    expect(out.hasVariant[0].itemCondition).toBeUndefined()
+    expect(out.hasVariant[0].gtin).toBe('5012345678900')
+    expect(out.hasVariant[1].brand).toEqual({ '@type': 'Brand', name: 'Other' })
+    expect(out.hasVariant[1].mpn).toBe('X1')
+  })
+
+  it('stays a plain Product, unchanged, with no variants or an empty list', () => {
+    const plain = build({ url: 'https://example.test/chair' })
+    expect(build({ url: 'https://example.test/chair', variantGroup: null })).toEqual(plain)
+    expect(build({ url: 'https://example.test/chair', variantGroup: { groupId: 'x', options: [], variants: [] } })).toEqual(plain)
+    expect(plain['@type']).toBe('Product')
+    expect(plain.hasVariant).toBeUndefined()
+  })
+})
+
+describe('variantPropertiesFor', () => {
+  it('claims each property once, first option wins, whole words only', () => {
+    const map = variantPropertiesFor(['Seat Colour', 'Back Color', 'Frame Size', 'Colourway', 'Fabric Material', 'Arms'])
+    expect(Object.fromEntries(map)).toEqual({ 'Seat Colour': 'color', 'Frame Size': 'size', 'Fabric Material': 'material' })
+  })
+})
+
+describe('capVariantMembers', () => {
+  const m = (id: string, inStock: boolean) => ({ id, inStock })
+  const members = [m('a', false), m('b', true), m('c', true), m('d', false)]
+
+  it('puts buyable combinations first, each half in listing order', () => {
+    expect(capVariantMembers(members, { hideOutOfStock: false }).map((x) => x.id)).toEqual(['b', 'c', 'a', 'd'])
+  })
+
+  it('drops sold-out combinations where the shop hides them', () => {
+    expect(capVariantMembers(members, { hideOutOfStock: true }).map((x) => x.id)).toEqual(['b', 'c'])
+  })
+
+  it('cuts at the cap', () => {
+    expect(capVariantMembers(members, { hideOutOfStock: false, max: 3 }).map((x) => x.id)).toEqual(['b', 'c', 'a'])
   })
 })

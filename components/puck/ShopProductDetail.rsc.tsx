@@ -27,7 +27,9 @@ import { canSeeStockLevels } from '@/modules/shop/lib/admin-stock'
 import { canSeeProductCodes } from '@/modules/shop/lib/admin-codes'
 import { canSeeReturnsPolicy } from '@/modules/shop/lib/admin-returns'
 import { getSupplierByName } from '@/modules/shop/lib/db/suppliers'
-import { buildProductJsonLd, type ShopShippingOption } from '@/modules/shop/lib/product-jsonld'
+import { buildProductJsonLd, capVariantMembers, type ShopProductVariantInput, type ShopShippingOption } from '@/modules/shop/lib/product-jsonld'
+import { resolveVariantGroup } from '@/modules/shop/lib/product-variant-group'
+import { hidesOutOfStockFromShoppers } from '@/modules/shop/lib/stock-visibility'
 import { resolveMerchantFacts } from '@/modules/shop/lib/merchant-facts'
 import { resolveSelectedVariation } from '@/modules/shop/lib/product-selected-variation'
 import { resolveProductDeliveryOptions } from '@/modules/shop/lib/detail-delivery'
@@ -72,7 +74,7 @@ export async function ShopProductDetailRsc(props: ShopProductDetailProps) {
   // Extra gallery media and contributed tabs are additive and need only the
   // product, so they resolve alongside everything else rather than behind the
   // template.
-  const [media, config, taxDisplay, bp, tags, tagIds, template, provider, galleryExtras, detailTabs, specOverride, adminEditHref, showAdminStock, showAdminCodes, showAdminReturns, merchantFacts, deliveryOptions, rating, selectedVariation] = await Promise.all([
+  const [media, config, taxDisplay, bp, tags, tagIds, template, provider, galleryExtras, detailTabs, specOverride, adminEditHref, showAdminStock, showAdminCodes, showAdminReturns, merchantFacts, deliveryOptions, rating, selectedVariation, variantGroup] = await Promise.all([
     getProductMedia(product.id),
     getShopConfigCached(),
     resolveTaxDisplay(),
@@ -104,6 +106,12 @@ export async function ShopProductDetailRsc(props: ShopProductDetailProps) {
     // this URL name. Independent of everything above, so it rides along rather
     // than costing the page a round trip of its own.
     resolveSelectedVariation(product),
+    // And the fifth: every combination the listing comes in, for the
+    // ProductGroup markup. Only used on the listing's own address (a URL naming
+    // one combination describes that one), but asked regardless so it shares
+    // this round rather than adding one - the provider reads the same
+    // per-request payload the option controls are drawn from.
+    resolveVariantGroup(product),
   ])
   // The site-wide values every Puck block reads off `puck.metadata` - whether
   // pictures load lazily, which webfonts the page already has, and whether a
@@ -355,6 +363,48 @@ export async function ShopProductDetailRsc(props: ShopProductDetailProps) {
     ),
   ]
 
+  // The combinations the listing comes in, as ProductGroup variants - on the
+  // listing's own address only. A URL naming one combination is that
+  // combination's page and describes that one chair, exactly as before.
+  //
+  // Each member is priced the way the named-combination branch above prices
+  // one: its own figure on the tax-inclusive side, its own "was" (its normal
+  // price when reduced, else its RRP where the owner has put RRPs in search).
+  // Sold-out combinations follow the shop's own rule for shoppers - hidden
+  // where the shop hides them, published as OutOfStock where it shows them -
+  // and the page carries a capped number, in-stock first, so a listing with a
+  // few hundred combinations does not ship a few hundred kilobytes of markup.
+  const groupMembers = !selectedVariation && variantGroup
+    ? capVariantMembers(variantGroup.members, { hideOutOfStock: hidesOutOfStockFromShoppers(config) })
+    : []
+  const memberFacts = groupMembers.length
+    ? (await resolveMerchantFacts(groupMembers.map((m) => m.productId))).identifiers
+    : null
+  const groupVariants: ShopProductVariantInput[] = groupMembers.map((member) => {
+    const strike = member.compareAtPrice != null
+      ? money(member.compareAtPrice)
+      : rrpInSearch && member.retailPrice != null && member.retailPrice > member.price
+        ? money(member.retailPrice)
+        : null
+    // Its own pictures where it has them (a few, not its whole set - the
+    // variant entry needs a picture, not a gallery), else the listing's lead
+    // photograph: a variant with no image at all is one Google refuses.
+    const own = [...new Set(member.imageUrls.map(absolute))].slice(0, 3)
+    return {
+      name: `${product.name} - ${member.choices.map((c) => c.value).join(', ')}`,
+      choices: member.choices,
+      url: `${listingUrl}?${member.canonicalQuery}`,
+      sku: member.sku,
+      images: own.length ? own : markupImages.slice(0, 1),
+      price: money(member.price),
+      strikethrough: strike,
+      availability: product.isPreOrder
+        ? 'https://schema.org/PreOrder'
+        : member.inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+      identifiers: memberFacts?.get(member.productId) ?? null,
+    }
+  })
+
   const jsonLd = buildProductJsonLd({
     name: product.name,
     description: stripHtmlToPlainText(product.shortDescription ?? product.description ?? '') || undefined,
@@ -391,6 +441,11 @@ export async function ShopProductDetailRsc(props: ShopProductDetailProps) {
     shippingCountry: merchantFacts.shippingCountry,
     rating,
     nonReturnableNote: returns,
+    // The listing's id, which is also what the product feeds send as the
+    // group id, so a channel can join the page to the rows it was sent.
+    variantGroup: groupVariants.length && variantGroup
+      ? { groupId: product.id, options: variantGroup.options, variants: groupVariants }
+      : null,
   })
 
   if (!template) return null

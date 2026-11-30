@@ -93,9 +93,88 @@ export type ShopProductJsonLdInput = {
    * a half-remembered version of them on every offer is how the two drift apart.
    */
   nonReturnableNote?: string | null
+
+  /**
+   * The combinations a listing comes in, where a companion module says what
+   * they are. Present and non-empty turns the block into a schema.org
+   * ProductGroup with one `hasVariant` entry per member; absent, null or empty
+   * leaves it the plain Product it has always been, byte for byte.
+   */
+  variantGroup?: ShopVariantGroupInput | null
+}
+
+/** One combination, already priced on the side of tax the markup publishes and
+ *  already capped by the caller. */
+export type ShopProductVariantInput = {
+  /** Its full name - the listing's, plus what was picked. */
+  name: string
+  /** What it answers, one entry per option, in display order. */
+  choices: Array<{ option: string; value: string }>
+  /** Its own canonical address, absolute. */
+  url?: string | null
+  sku?: string | null
+  /** Its photographs, absolute. The caller falls back to the listing's own
+   *  where it has none, since a variant with no image is one Google refuses. */
+  images: string[]
+  /** Decimal-major-units string. Ignored where the shop hides its prices. */
+  price?: string | null
+  strikethrough?: string | null
+  /** A schema.org availability URL. */
+  availability: string
+  /** Its own barcode and part number. Brand and condition are published on the
+   *  group and only repeated here where this combination's differ. */
+  identifiers?: ShopProductIdentifiers | null
+}
+
+export type ShopVariantGroupInput = {
+  /** The id the group is known by - the same value a product feed sends as
+   *  `item_group_id`, so a channel can join the two. */
+  groupId: string
+  /** Every option the listing asks about, in display order. */
+  options: string[]
+  variants: ShopProductVariantInput[]
 }
 
 const SCHEMA = 'https://schema.org'
+
+/**
+ * The schema.org properties a variant option can be published as, and the
+ * words in an option's NAME that claim each one.
+ *
+ * Only the properties Google's product-variant rules recognise in `variesBy`.
+ * Anything else ("Arms", "Headrest", "Back Height") is still published, as an
+ * `additionalProperty` name/value pair on each variant - which is what an
+ * assistant reads to answer "does it come with arms?" - and is simply not
+ * listed in `variesBy`, where an unrecognised value would draw a warning and
+ * tell nobody anything.
+ *
+ * Whole words only, so "Colourway" and "Sizeable" claim nothing, and each
+ * property is claimed by the FIRST option (in display order) that asks for it:
+ * a listing with "Seat Colour" and "Back Colour" publishes the seat as `color`
+ * and the back as an additional property, rather than two `color` values on one
+ * product that no reader could tell apart.
+ */
+const VARIANT_PROPERTIES: Array<{ property: string; words: RegExp }> = [
+  { property: 'color', words: /\b(colou?rs?)\b/i },
+  { property: 'size', words: /\b(sizes?)\b/i },
+  { property: 'material', words: /\b(materials?)\b/i },
+  { property: 'pattern', words: /\b(patterns?)\b/i },
+]
+
+/** Which option names map onto which schema.org property. Options absent from
+ *  the map are published as additional properties. */
+export function variantPropertiesFor(options: string[]): Map<string, string> {
+  const out = new Map<string, string>()
+  const claimed = new Set<string>()
+  for (const option of options) {
+    if (out.has(option)) continue
+    const match = VARIANT_PROPERTIES.find((p) => !claimed.has(p.property) && p.words.test(option))
+    if (!match) continue
+    out.set(option, match.property)
+    claimed.add(match.property)
+  }
+  return out
+}
 
 function quantitative(days: number): Record<string, unknown> {
   // minValue and maxValue both, and equal. Google requires a range and reads a
@@ -231,17 +310,144 @@ export function buildProductJsonLd(input: ShopProductJsonLdInput): Record<string
     : {}
 
   const description = input.description?.trim()
+  const group = input.variantGroup?.variants.length ? input.variantGroup : null
   return {
     '@context': SCHEMA,
-    '@type': 'Product',
+    '@type': group ? 'ProductGroup' : 'Product',
     ...(input.url ? { '@id': `${input.url}#product` } : {}),
     name,
     ...(description ? { description } : {}),
     ...(input.images.length ? { image: input.images } : {}),
     ...(input.sku?.trim() ? { sku: input.sku.trim() } : {}),
     ...identifierProps(input.identifiers),
-    ...(input.url ? { url: input.url } : {}),
+    // A group has no address of its own and no price of its own. Google's
+    // product-variant rules say so outright for sites where every combination
+    // has its own URL - which is this one, the sitemap lists them - and every
+    // example there puts the offers on the variants alone. The money and the
+    // address move down onto each variant; the plain Product keeps both.
+    ...(input.url && !group ? { url: input.url } : {}),
     ...rating,
-    offers,
+    ...(group ? variantGroupProps(group, input, offers) : { offers }),
   }
+}
+
+/** productGroupID, variesBy and hasVariant for a listing with combinations. */
+function variantGroupProps(
+  group: ShopVariantGroupInput,
+  input: ShopProductJsonLdInput,
+  listingOffer: Record<string, unknown>,
+): Record<string, unknown> {
+  const properties = variantPropertiesFor(group.options)
+  const variesBy = [...new Set(properties.values())].map((p) => `${SCHEMA}/${p}`)
+  const groupIdentifiers = identifierProps(input.identifiers)
+  const hidePrices = input.hidePrices === true
+
+  // Delivery services and the return policy are the listing's, identical on
+  // every combination. Written out in full once, on the first variant's offer,
+  // each with an @id, and every other offer points at that @id - the pattern
+  // Google's own variant examples use. A hundred copies of three delivery
+  // services would be most of the page's markup and say nothing new.
+  const shippingNodes = Array.isArray(listingOffer.shippingDetails)
+    ? (listingOffer.shippingDetails as Array<Record<string, unknown>>)
+    : []
+  const returnNode = listingOffer.hasMerchantReturnPolicy as Record<string, unknown> | undefined
+  const anchor = input.url ? `${input.url}#` : '#'
+  const shippingIds = shippingNodes.map((_, i) => `${anchor}shipping-${i + 1}`)
+  const returnId = `${anchor}returns`
+  const sharedOfferProps = (first: boolean): Record<string, unknown> => ({
+    ...(shippingNodes.length
+      ? {
+          shippingDetails: first
+            ? shippingNodes.map((node, i) => ({ '@id': shippingIds[i], ...node }))
+            : shippingIds.map((id) => ({ '@id': id })),
+        }
+      : {}),
+    ...(returnNode
+      ? { hasMerchantReturnPolicy: first ? { '@id': returnId, ...returnNode } : { '@id': returnId } }
+      : {}),
+  })
+
+  const hasVariant = group.variants.map((variant, index) => {
+    const named: Record<string, string> = {}
+    const additional: Array<Record<string, unknown>> = []
+    for (const choice of variant.choices) {
+      const property = properties.get(choice.option)
+      if (property && !(property in named)) named[property] = choice.value
+      else additional.push({ '@type': 'PropertyValue', name: choice.option, value: choice.value })
+    }
+
+    // Brand and condition live on the group and are repeated here only where
+    // this combination says something different - the same make on every one
+    // of a hundred and sixty rows is weight, not information.
+    const ownIdentifiers = identifierProps(variant.identifiers)
+    for (const key of ['brand', 'itemCondition'] as const) {
+      if (JSON.stringify(ownIdentifiers[key]) === JSON.stringify(groupIdentifiers[key])) delete ownIdentifiers[key]
+    }
+
+    const strikethrough = !hidePrices && variant.strikethrough
+      ? {
+          priceSpecification: {
+            '@type': 'UnitPriceSpecification',
+            priceType: `${SCHEMA}/StrikethroughPrice`,
+            price: variant.strikethrough,
+            priceCurrency: input.currency,
+          },
+        }
+      : {}
+
+    return {
+      '@type': 'Product',
+      ...(variant.url ? { '@id': `${variant.url}#product` } : {}),
+      name: variant.name,
+      ...(variant.sku?.trim() ? { sku: variant.sku.trim() } : {}),
+      ...ownIdentifiers,
+      ...(variant.images.length ? { image: variant.images } : {}),
+      ...named,
+      ...(additional.length ? { additionalProperty: additional } : {}),
+      inProductGroupWithID: group.groupId,
+      ...(variant.url ? { url: variant.url } : {}),
+      offers: {
+        '@type': 'Offer',
+        ...(hidePrices || !variant.price ? {} : { price: variant.price, priceCurrency: input.currency }),
+        availability: variant.availability,
+        ...(variant.url ? { url: variant.url } : {}),
+        ...strikethrough,
+        ...sharedOfferProps(index === 0),
+      },
+    }
+  })
+
+  return {
+    productGroupID: group.groupId,
+    ...(variesBy.length ? { variesBy } : {}),
+    hasVariant,
+  }
+}
+
+/**
+ * How many combinations one product page publishes as ProductGroup variants.
+ *
+ * Each variant entry is roughly half a kilobyte of markup. A hundred is enough
+ * to describe every combination of all but the very largest listings, and caps
+ * those at about fifty kilobytes - against a page that already carries the
+ * whole option matrix for its controls. Past it, the listing's options are
+ * still all there in the variants that are published (every value of every
+ * option very nearly always turns up somewhere in the first hundred), and each
+ * combination still has its own page, its own markup and its own sitemap entry.
+ */
+export const MAX_VARIANTS_IN_MARKUP = 100
+
+/**
+ * Which combinations make the page: buyable ones first, then sold-out ones
+ * (where the shop shows sold-out stock at all), each half in the listing's own
+ * order, cut at the cap. Stable, so two renders of the same listing publish the
+ * same document.
+ */
+export function capVariantMembers<T extends { inStock: boolean }>(
+  members: T[],
+  { hideOutOfStock, max = MAX_VARIANTS_IN_MARKUP }: { hideOutOfStock: boolean; max?: number },
+): T[] {
+  const inStock = members.filter((m) => m.inStock)
+  const soldOut = hideOutOfStock ? [] : members.filter((m) => !m.inStock)
+  return [...inStock, ...soldOut].slice(0, Math.max(0, max))
 }
