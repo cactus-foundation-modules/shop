@@ -16,6 +16,52 @@ import type { MediaReferenceChange } from '@/lib/media/reference-rewriters'
 // touch an unrelated row, and the same image used on two products is repointed on
 // both. Only the url pair matters - the url changes whenever the blob moves, so
 // there is nothing left for the key/id pair to catch in a url-only column.
+// How long one move may spend making small copies. This runs inside core's
+// optimise/resize/rename, once per item moved, so a bulk optimise pays it per
+// picture; anything not reached is left null for the nightly top-up.
+const THUMB_BUDGET_MS = 5_000
+
+/**
+ * Give the products that use a just-moved picture the small copies a save could
+ * not give them.
+ *
+ * A product save resolves thumbnails against the urls as they stand at that
+ * moment, and a fresh upload can still be sitting under its exact-form name
+ * (`orbit-2.jpeg`) when the owner presses Save, because the optimiser re-keys it
+ * a few seconds later. If the folder already holds `orbit-2.webp`, both pictures
+ * answer to the one copy name `orbit-2-thumb.webp`, so the resizer rightly
+ * declines it for BOTH. The optimise then gives the new picture a nanoid key the
+ * old one no longer clashes with - but nothing asked again, so both rows kept a
+ * null thumbnail until the next save. Deskwell, 2026-11-30.
+ *
+ * So once the url has been repointed, every image row on those products that
+ * still has no small copy is looked up again, and the missing ones made, within
+ * a budget. Never throws: core aborts the whole move if a rewriter does, and a
+ * thumbnail is not worth undoing an optimise over.
+ */
+async function fillMissingThumbsAfterMove(newUrl: string): Promise<void> {
+  try {
+    const rows = await prisma.$queryRaw<{ url: string }[]>`
+      SELECT DISTINCT m."url" FROM "shp_product_media" m
+      WHERE m."type" = 'IMAGE' AND m."thumb_url" IS NULL
+        AND m."product_id" IN (SELECT "product_id" FROM "shp_product_media" WHERE "url" = ${newUrl})
+    `
+    if (rows.length === 0) return
+    // Dynamic: the generator pulls in the image library, which has no business in
+    // every function that can reach this rewriter.
+    const { ensureThumbUrls } = await import('@/modules/shop/lib/thumb-renditions')
+    const thumbs = await ensureThumbUrls(rows.map((r) => r.url), { budgetMs: THUMB_BUDGET_MS })
+    for (const [url, thumb] of thumbs) {
+      await prisma.$executeRaw`
+        UPDATE "shp_product_media" SET "thumb_url" = ${thumb}
+        WHERE "url" = ${url} AND "type" = 'IMAGE' AND "thumb_url" IS NULL
+      `
+    }
+  } catch (err) {
+    console.warn(`[shop] could not fill small copies after ${newUrl} moved:`, err)
+  }
+}
+
 export async function shopMediaReferenceRewriter(change: MediaReferenceChange): Promise<void> {
   const { oldUrl, newUrl } = change
   if (!oldUrl || oldUrl === newUrl) return
@@ -30,6 +76,7 @@ export async function shopMediaReferenceRewriter(change: MediaReferenceChange): 
   await prisma.$executeRaw`
     UPDATE "shp_product_media" SET "thumb_url" = ${newUrl} WHERE "thumb_url" = ${oldUrl}
   `
+  await fillMissingThumbsAfterMove(newUrl)
   await prisma.$executeRaw`
     UPDATE "shp_digital_files" SET "url" = ${newUrl} WHERE "url" = ${oldUrl}
   `
