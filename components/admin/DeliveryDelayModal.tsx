@@ -163,7 +163,8 @@ export function DeliveryDelayModal({ orderId, parcel, onClose, onDone }: {
           )}
 
           {open === null && (
-            <div style={{ display: 'grid', gap: '0.5rem' }} role="radiogroup" aria-label="Why">
+            <fieldset style={groupStyle}>
+              <legend style={legendStyle}>Why is it late?</legend>
               {reasons.map((r) => (
                 <label key={r.value} style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start' }}>
                   <input type="radio" name="delay-reason" checked={reason === r.value} onChange={() => pickReason(r.value)} style={{ marginTop: '0.2rem' }} />
@@ -173,11 +174,14 @@ export function DeliveryDelayModal({ orderId, parcel, onClose, onDone }: {
                   </span>
                 </label>
               ))}
-            </div>
+            </fieldset>
           )}
 
           {choices.length > 0 && (
-            <div style={{ display: 'grid', gap: '0.5rem' }} role="radiogroup" aria-label="What has happened">
+            <fieldset style={open === null ? { ...groupStyle, borderTop: '1px solid var(--color-border)', paddingTop: '0.75rem' } : groupStyle}>
+              <legend style={legendStyle}>
+                {missed ? 'Where does the rebooking stand?' : 'What has happened?'}
+              </legend>
               {choices.map((c) => (
                 <label key={c.value} style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start' }}>
                   <input type="radio" name="delay-kind" checked={kind === c.value} onChange={() => setKind(c.value)} style={{ marginTop: '0.2rem' }} />
@@ -187,7 +191,7 @@ export function DeliveryDelayModal({ orderId, parcel, onClose, onDone }: {
                   </span>
                 </label>
               ))}
-            </div>
+            </fieldset>
           )}
 
           {needsDate && (
@@ -251,6 +255,19 @@ export function DeliveryDelayModal({ orderId, parcel, onClose, onDone }: {
 const fieldStyle: CSSProperties = {
   width: '100%', padding: '0.5rem', borderRadius: 6, border: '1px solid var(--color-border)',
   marginTop: '0.25rem', background: 'var(--color-surface)', color: 'var(--color-text)',
+}
+
+// Two questions, one after the other: each group is headed, so a choice in
+// each never reads as two picked from one list.
+const groupStyle: CSSProperties = {
+  display: 'grid', gap: '0.5rem', border: 'none', margin: 0, padding: 0, minWidth: 0,
+}
+
+// float + full width takes the legend off the fieldset's top border and into
+// the flow, so the divider line above the second group stays unbroken.
+const legendStyle: CSSProperties = {
+  float: 'left', width: '100%', padding: 0, marginBottom: '0.25rem', fontSize: '0.75rem', fontWeight: 600,
+  textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--color-text-secondary)',
 }
 
 const hintStyle: CSSProperties = {
