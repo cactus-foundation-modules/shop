@@ -88,6 +88,18 @@ export function withoutUntouchedPrefill<T extends FormBooking>(details: T, parce
   return details
 }
 
+/**
+ * Whether the form has had the courier's own day emptied out of it. A blank
+ * box saves as "keep following the courier", so their booking comes straight
+ * back after the save - order DW000298, 2 December 2026, where the day and
+ * window were cleared, saved, and still there. The form says so rather than
+ * letting the save look as if it worked. A delivery that did not happen is
+ * cleared by reporting a delay, which marks the courier's day as missed.
+ */
+export function clearsCourierBooking(details: FormBooking, parcel: OwnBooking, prefill: FormBooking): boolean {
+  return !parcel.deliveryDate && prefill.deliveryDate !== '' && details.deliveryDate === ''
+}
+
 /** Whether the form opened with anything of the courier's in it, for the line
  *  that says so. */
 export function prefillUsed(parcel: OwnBooking, prefill: FormBooking): boolean {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { courierPrefill, prefillUsed, withoutUntouchedPrefill } from '@/modules/shop/lib/courier-booking-prefill'
+import { clearsCourierBooking, courierPrefill, prefillUsed, withoutUntouchedPrefill } from '@/modules/shop/lib/courier-booking-prefill'
 
 const empty = { deliveryDate: null, deliverySlotStart: null, deliverySlotEnd: null }
 
@@ -73,5 +73,24 @@ describe('withoutUntouchedPrefill', () => {
     const details = { deliveryDate: '2026-11-25', deliverySlotStart: '', deliverySlotEnd: '' }
     const none = { deliveryDate: '', deliverySlotStart: '', deliverySlotEnd: '' }
     expect(withoutUntouchedPrefill(details, empty, none)).toEqual(details)
+  })
+})
+
+describe('clearsCourierBooking', () => {
+  const none = { deliveryDate: null, deliverySlotStart: null, deliverySlotEnd: null }
+  const prefill = { deliveryDate: '2026-11-30', deliverySlotStart: '12:35', deliverySlotEnd: '14:35' }
+
+  it('is true when the courier\'s own day has been emptied (DW000298)', () => {
+    expect(clearsCourierBooking({ deliveryDate: '', deliverySlotStart: '', deliverySlotEnd: '' }, none, prefill)).toBe(true)
+  })
+
+  it('is false while the courier\'s day is left, or moved to another', () => {
+    expect(clearsCourierBooking(prefill, none, prefill)).toBe(false)
+    expect(clearsCourierBooking({ ...prefill, deliveryDate: '2026-12-04' }, none, prefill)).toBe(false)
+  })
+
+  it('is false for a day staff typed themselves, which a blank box really does clear', () => {
+    const typed = { deliveryDate: '2026-11-30', deliverySlotStart: null, deliverySlotEnd: null }
+    expect(clearsCourierBooking({ deliveryDate: '', deliverySlotStart: '', deliverySlotEnd: '' }, typed, { ...prefill, deliveryDate: '2026-11-30' })).toBe(false)
   })
 })

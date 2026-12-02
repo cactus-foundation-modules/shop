@@ -361,6 +361,26 @@ describe('deliveryBookingForShipment', () => {
       deliveryWindowTo: new Date('2026-10-29T11:00:00.000Z'),
     }, 'Europe/London')).toEqual({ date: '2026-10-29', slotStart: '10:00', slotEnd: '11:00' })
   })
+
+  // Order DW000298, 2 December 2026: no day typed, AIT's page still holding the
+  // window for the day the delivery failed. Reporting the delay records that
+  // day as missed and the booking empties, so the new day - typed, or the
+  // courier's next one - has nothing to compete with.
+  it('drops a courier-only booking once a delay names its day as missed, and takes the courier\'s next one', () => {
+    const courierOnly = {
+      deliveryDate: null, deliverySlotStart: null, deliverySlotEnd: null,
+      deliveryWindowFrom: new Date('2026-11-30T12:35:00.000Z'),
+      deliveryWindowTo: new Date('2026-11-30T14:35:00.000Z'),
+    }
+    expect(deliveryBookingForShipment(courierOnly, 'Europe/London')).toEqual({ date: '2026-11-30', slotStart: '12:35', slotEnd: '14:35' })
+    const delayed = { ...courierOnly, deliveryDelay: 'rebooking' as const, deliveryDelayedFrom: '2026-11-30' }
+    expect(deliveryBookingForShipment(delayed, 'Europe/London')).toEqual({ date: '', slotStart: null, slotEnd: null })
+    expect(deliveryBookingForShipment({
+      ...delayed,
+      deliveryWindowFrom: new Date('2026-12-04T09:00:00.000Z'),
+      deliveryWindowTo: new Date('2026-12-04T11:00:00.000Z'),
+    }, 'Europe/London')).toEqual({ date: '2026-12-04', slotStart: '09:00', slotEnd: '11:00' })
+  })
 })
 
 describe('dispatchDeliveryVars', () => {

@@ -8,7 +8,7 @@ import {
   type ParcelDetails,
 } from '@/modules/shop/components/admin/ParcelDetailsFields'
 import { dpdFollowLink } from '@/modules/shop/lib/tracking/dpd-follow-link'
-import { courierPrefill, prefillUsed, withoutUntouchedPrefill } from '@/modules/shop/lib/courier-booking-prefill'
+import { clearsCourierBooking, courierPrefill, prefillUsed, withoutUntouchedPrefill } from '@/modules/shop/lib/courier-booking-prefill'
 import type { ConsignmentParcel } from '@/modules/shop/lib/consignment-parcels'
 
 // Filling in a parcel after it has gone.
@@ -114,6 +114,9 @@ export function EditParcelModal({ orderId, parcel, couriers, onClose, onDone }: 
   // What a save would send, which is what every email decision below is judged
   // on: the courier's own values, untouched, are not a booking by the shop.
   const sent = withoutUntouchedPrefill(details, parcel, prefill)
+  // The courier's day emptied out: saving cannot remove it (see
+  // clearsCourierBooking), so the form says what will.
+  const clearedCourierDay = clearsCourierBooking(details, parcel, prefill)
 
   // The email only goes out on the save that first completes a window, and only
   // once per parcel. Saying so here stops an owner tidying up a typo and
@@ -288,7 +291,16 @@ export function EditParcelModal({ orderId, parcel, couriers, onClose, onDone }: 
             consignmentLink={openingLink}
           />
 
-          {fromTracking && (
+          {clearedCourierDay && (
+            <p style={{ fontSize: '0.8125rem', background: 'var(--color-bg-subtle)', borderRadius: 6, padding: '0.5rem 0.75rem' }}>
+              That day is the courier&rsquo;s own, from their tracking, so clearing it here will not remove
+              it - it shows again as soon as you save. If the delivery did not happen, close this and use
+              {' '}<strong>Report a delay</strong> instead: the courier&rsquo;s day is then treated as missed, and the
+              new day shows once you give it or the courier books one.
+            </p>
+          )}
+
+          {fromTracking && !clearedCourierDay && (
             <p style={{ fontSize: '0.8125rem', color: 'var(--color-text-secondary)' }}>
               The delivery day{prefill.deliverySlotStart && !parcel.deliverySlotStart ? ' and window' : ''} above
               came from the courier&rsquo;s tracking. Leave it as it is and the parcel keeps following their
