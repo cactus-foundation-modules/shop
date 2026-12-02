@@ -771,6 +771,9 @@ export type ShpRefundItem = { id: string; refundId: string; orderItemId: string;
 
 /** See migrations/070_delivery_delays.sql. */
 export type ShpDeliveryDelay = 'today' | 'rebooking'
+/** Why a delay was reported (migration 082): held up on the shop's side, or a
+ *  delivery the customer was not in for. */
+export type ShpDeliveryDelayReason = 'ours' | 'missed'
 
 export type ShpShipment = {
   id: string
@@ -820,6 +823,9 @@ export type ShpShipment = {
   deliveryDelayedFrom?: string | null
   /** Staff's sentence of explanation for the customer, or null. */
   deliveryDelayNote?: string | null
+  /** Why the latest delay was reported (migration 082). Null and absent read
+   *  as 'ours'. Kept after the delay closes, like deliveryDelayedAt. */
+  deliveryDelayReason?: ShpDeliveryDelayReason | null
   /** Recorded from a supplier's tracking while the shop was set to "record
    *  only" (lib/despatch-observer.ts): no customer email that can follow from
    *  this parcel is sent. Cleared by sending its dispatch note by hand.
@@ -1393,6 +1399,10 @@ export type ShpEmailTemplateTrigger =
   // trying, a new day to follow if not); delayed, with the new day or with one
   // to follow; and that new day once it is known. See lib/delivery-delay-email.ts.
   | 'DELIVERY_RUNNING_LATE' | 'DELIVERY_DELAYED' | 'DELIVERY_NEW_DATE'
+  // The same two, for a delivery the customer was not in for (migration 082):
+  // rebooked, with the new day or with one to follow, and that day once known.
+  // No apology - the van turned up.
+  | 'DELIVERY_MISSED' | 'DELIVERY_MISSED_NEW_DATE'
   // Sent from the order screen when a parcel's courier needs the customer to
   // get in touch to arrange the delivery: their phone number, live chat and the
   // tracking number to quote. See lib/courier-contact-email.ts.

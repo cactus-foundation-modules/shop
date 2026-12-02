@@ -214,6 +214,8 @@ type ShipmentDetail = {
   deliveryDelayedAt?: string | null
   deliveryDelayedFrom?: string | null
   deliveryDelayNote?: string | null
+  /** Why the delay was reported (migration 082). Optional for the same reason. */
+  deliveryDelayReason?: 'ours' | 'missed' | null
   quietCustomerEmails?: boolean
   signedBy: string | null; signedAt: string | null; signatureUrl: string | null
   /** OUR copy of the courier's photograph of the delivery (migration 080).
@@ -241,7 +243,7 @@ type DispatchDetail = {
  *  offered to a shopper. */
 /** The emails behind each "customer told" on a parcel. A stamp says an email
  *  was tried; only these say whether it went. */
-const SLOT_EMAILS = ['DELIVERY_SLOT_CONFIRMED', 'DELIVERY_NEW_DATE', 'DELIVERY_DELAYED'] as const
+const SLOT_EMAILS = ['DELIVERY_SLOT_CONFIRMED', 'DELIVERY_NEW_DATE', 'DELIVERY_DELAYED', 'DELIVERY_MISSED', 'DELIVERY_MISSED_NEW_DATE'] as const
 const TRACKING_EMAILS = ['TRACKING_ADDED', 'REPLACEMENT_TRACKING_ADDED'] as const
 const FAILED_DELIVERY_EMAILS = ['DELIVERY_FAILED'] as const
 
@@ -1758,7 +1760,9 @@ export function OrderDetailScreen({ orderId, children, panels }: {
                               <span>
                                 {shipment.delayOpen === 'today'
                                   ? 'Running late · customer told you are still trying today'
-                                  : 'Delayed · customer told a new date will follow'}
+                                  : shipment.deliveryDelayReason === 'missed'
+                                    ? 'Missed delivery · customer told it is being rebooked'
+                                    : 'Delayed · customer told a new date will follow'}
                                 {shipment.deliveryDelayedAt ? ` · reported ${formatDateTime(shipment.deliveryDelayedAt)}` : ''}
                                 {shipment.deliveryDelayNote ? ` · "${shipment.deliveryDelayNote}"` : ''}
                               </span>
@@ -1768,7 +1772,7 @@ export function OrderDetailScreen({ orderId, children, panels }: {
                             </div>
                           )}
                           {!shipment.delayOpen && shipment.deliveryDelayedAt && (
-                            <p className="sox-list-sub">Was delayed (reported {formatDateTime(shipment.deliveryDelayedAt)}){shipment.deliveredAt || order.status === 'COMPLETED' ? '' : ' · since given a new date'}</p>
+                            <p className="sox-list-sub">{shipment.deliveryDelayReason === 'missed' ? 'Missed delivery' : 'Was delayed'} (reported {formatDateTime(shipment.deliveryDelayedAt)}){shipment.deliveredAt || order.status === 'COMPLETED' ? '' : ' · since given a new date'}</p>
                           )}
                           {shipment.signatureUrl && (
                             <>

@@ -21,6 +21,10 @@ import { getSiteTimezone } from '@/lib/config/timezone.server'
 //          { kind: 'rebooking' }   delayed, new day to follow
 //          { kind: 'new-date' }    delayed to deliveryDate (window optional)
 //          { kind: 'rebooked' }    the new day a delayed parcel was promised
+//          reason: 'ours' | 'missed'  why (migration 082), on 'rebooking' and
+//                                     'new-date'; 'missed' is a delivery the
+//                                     customer was not in for, worded without
+//                                     an apology. Absent is 'ours'.
 //   DELETE ?shipmentId=            take back a delay reported by mistake
 //
 // The customer is emailed (and texted, where they asked for texts) unless
@@ -40,6 +44,7 @@ const Body = z.object({
     .max(DELAY_NOTE_MAX_LENGTH, `Keep the note for the customer under ${DELAY_NOTE_MAX_LENGTH} characters.`)
     .nullable()
     .optional(),
+  reason: z.enum(['ours', 'missed']).optional(),
   emailCustomer: z.boolean().optional(),
 })
 
@@ -56,6 +61,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Invalid delay' }, { status: 400 })
   }
   const { shipmentId, kind } = parsed.data
+  const reason = parsed.data.reason ?? 'ours'
+  // Running late is the shop's news about today's van; a delivery nobody was
+  // in for has already happened, and is rebooked or given its new day.
+  if (kind === 'today' && reason === 'missed') {
+    return NextResponse.json({ error: 'A missed delivery is rebooked, not running late. Pick a new date, or say one will follow.' }, { status: 400 })
+  }
 
   const existing = (await getShipmentsForOrder(id)).find((s) => s.id === shipmentId)
   if (!existing) return NextResponse.json({ error: 'That parcel is no longer on this order.' }, { status: 404 })
@@ -123,6 +134,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     kind,
     missedDay,
     note: parsed.data.note?.trim() || null,
+    reason,
     newDate,
     slotStart,
     slotEnd,

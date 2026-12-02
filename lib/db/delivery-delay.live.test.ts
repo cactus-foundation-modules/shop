@@ -47,7 +47,7 @@ suite('reported delivery delays, against a real database', () => {
   async function row() {
     return (await client.query(
       `SELECT "delivery_date","delivery_slot_start","delivery_slot_end","slot_notified_at",
-              "delivery_delay","delivery_delayed_at","delivery_delayed_from","delivery_delay_note"
+              "delivery_delay","delivery_delayed_at","delivery_delayed_from","delivery_delay_note","delivery_delay_reason"
          FROM "shp_shipments" WHERE "id" = 'shp-1'`,
     )).rows[0]
   }
@@ -102,7 +102,7 @@ suite('reported delivery delays, against a real database', () => {
       `UPDATE "shp_shipments" SET
          "delivery_date" = '2026-10-09', "delivery_slot_start" = '10:00', "delivery_slot_end" = '13:00',
          "slot_notified_at" = CURRENT_TIMESTAMP, "delivered_at" = NULL,
-         "delivery_delay" = NULL, "delivery_delayed_at" = NULL, "delivery_delayed_from" = NULL, "delivery_delay_note" = NULL
+         "delivery_delay" = NULL, "delivery_delayed_at" = NULL, "delivery_delayed_from" = NULL, "delivery_delay_note" = NULL, "delivery_delay_reason" = NULL
        WHERE "id" = 'shp-1'`,
     )
   })
@@ -149,6 +149,24 @@ suite('reported delivery delays, against a real database', () => {
     expect(await row()).toMatchObject({
       delivery_delay: null, delivery_date: '2026-10-13', delivery_delayed_from: '2026-10-09', delivery_delay_note: 'Stock late', slot_notified_at: null,
     })
+  })
+
+  it('a missed delivery (082) keeps its reason through the new day; running late is always the shop\'s own', async () => {
+    await shipments.recordDeliveryDelay('shp-1', 'ord-1', { kind: 'rebooking', missedDay: '2026-10-09', note: null, reason: 'missed' })
+    expect((await row()).delivery_delay_reason).toBe('missed')
+    expect((await shipments.getShipmentsForOrder('ord-1')).find((p) => p.id === 'shp-1')?.deliveryDelayReason).toBe('missed')
+    await shipments.recordDelayedParcelNewDate('shp-1', 'ord-1', { newDate: '2026-10-13', slotStart: null, slotEnd: null, told: true })
+    expect(await row()).toMatchObject({ delivery_delay: null, delivery_delay_reason: 'missed' })
+
+    await shipments.recordDeliveryDelay('shp-1', 'ord-1', { kind: 'today', missedDay: '2026-10-13', note: null, reason: 'missed' })
+    expect((await row()).delivery_delay_reason).toBe('ours')
+    await expect(client.query(`UPDATE "shp_shipments" SET "delivery_delay_reason" = 'theirs' WHERE "id" = 'shp-1'`)).rejects.toThrow()
+  })
+
+  it('taking a missed delivery back clears its reason too', async () => {
+    await shipments.recordDeliveryDelay('shp-1', 'ord-1', { kind: 'rebooking', missedDay: '2026-10-09', note: null, reason: 'missed' })
+    await shipments.clearDeliveryDelay('shp-1', 'ord-1')
+    expect((await row()).delivery_delay_reason).toBeNull()
   })
 
   it('taking a delay back clears all of it', async () => {

@@ -8,6 +8,8 @@ import { OrderNote } from '@/modules/shop/components/public/OrderDetailChrome'
 //              is still aiming for, and what happens if it cannot make it;
 //   rebooking  delayed, and the new day will follow. No day at all: the one
 //              still on the parcel is the one that is not happening.
+//              A missed delivery (nobody in, migration 082) says it is
+//              being rebooked instead, without the apology.
 //
 // Staff's own sentence, where they gave one, goes underneath.
 
@@ -24,6 +26,19 @@ export function DelayedDeliveryNote({ delay, day, window }: {
           Sorry - this delivery is running late{day === 'today' && window ? ` (it was due ${window})` : ''}.
           We are still trying to get it to you today. If we cannot make it today, we will be in
           touch with a new delivery date.
+        </p>
+        {delay.note && <p>{delay.note}</p>}
+      </OrderNote>
+    )
+  }
+
+  if (delay.missed) {
+    return (
+      <OrderNote tone="warn">
+        <p><strong>Being rebooked</strong></p>
+        <p>
+          The courier was not able to hand this delivery over, so it is being rebooked. We do
+          not have the new date yet, and will let you know as soon as we do.
         </p>
         {delay.note && <p>{delay.note}</p>}
       </OrderNote>

@@ -12,8 +12,13 @@ import { useState, type CSSProperties } from 'react'
 //             follow, or delayed to a day already known.
 //   new-date  a delay is open, waiting on a new day. Give it - or, for one that
 //             was running late today, say it will not make it after all.
+//
+// A report also says why (migration 082): held up on the shop's side, or a
+// delivery the customer was not in for. The second is rebooked rather than
+// running late, and its emails carry no apology.
 
 type Kind = 'today' | 'rebooking' | 'new-date'
+type Reason = 'ours' | 'missed'
 
 export type DelayableParcel = {
   id: string
@@ -30,6 +35,10 @@ export function DeliveryDelayModal({ orderId, parcel, onClose, onDone }: {
 }) {
   const open = parcel.delayOpen ?? null
   const [kind, setKind] = useState<Kind>(open === 'rebooking' ? 'new-date' : open === 'today' ? 'rebooking' : 'today')
+  // Only a fresh report asks why. One already open keeps the reason it was
+  // reported with, and the server reads it from the parcel.
+  const [reason, setReason] = useState<Reason>('ours')
+  const missed = open === null && reason === 'missed'
   const [date, setDate] = useState('')
   const [slotStart, setSlotStart] = useState('')
   const [slotEnd, setSlotEnd] = useState('')
@@ -57,6 +66,7 @@ export function DeliveryDelayModal({ orderId, parcel, onClose, onDone }: {
         deliverySlotStart: needsDate ? slotStart || null : null,
         deliverySlotEnd: needsDate ? slotEnd || null : null,
         note: givingPromisedDay ? null : note.trim() || null,
+        ...(open === null ? { reason } : {}),
         emailCustomer: !quiet && emailCustomer,
       }),
     })
@@ -68,9 +78,41 @@ export function DeliveryDelayModal({ orderId, parcel, onClose, onDone }: {
     onDone()
   }
 
+  function pickReason(next: Reason) {
+    setReason(next)
+    // Nobody in has already happened: there is no "still trying today".
+    if (next === 'missed' && kind === 'today') setKind('rebooking')
+  }
+
+  const reasons: Array<{ value: Reason; label: string; hint: string }> = [
+    {
+      value: 'ours',
+      label: 'Held up on our side',
+      hint: 'A supplier or courier running behind. The customer gets an apology.',
+    },
+    {
+      value: 'missed',
+      label: 'Missed delivery - nobody in to take it',
+      hint: 'The courier called and could not hand it over. The customer is told it is being rebooked, without an apology.',
+    },
+  ]
+
   const choices: Array<{ value: Kind; label: string; hint: string }> = open === 'rebooking'
     ? []
-    : [
+    : missed
+      ? [
+          {
+            value: 'rebooking',
+            label: 'Being rebooked - new date not known yet',
+            hint: 'The booked day is cleared and the customer is told the new date will follow. Give it here once you have it, and they are emailed again.',
+          },
+          {
+            value: 'new-date',
+            label: 'Rebooked - new date known',
+            hint: 'The customer is told the delivery has been rebooked, and for which day.',
+          },
+        ]
+      : [
         ...(open === null
           ? [{
               value: 'today' as const,
@@ -94,7 +136,9 @@ export function DeliveryDelayModal({ orderId, parcel, onClose, onDone }: {
     ? 'Email the customer their new delivery date'
     : kind === 'today'
       ? 'Email the customer that it is running late'
-      : 'Email the customer about the delay'
+      : missed
+        ? 'Email the customer that it is being rebooked'
+        : 'Email the customer about the delay'
 
   return (
     <div
@@ -116,6 +160,20 @@ export function DeliveryDelayModal({ orderId, parcel, onClose, onDone }: {
             <p style={{ fontSize: '0.8125rem', color: 'var(--color-text-secondary)' }}>
               The customer has been told this delivery is delayed and a new date will follow.
             </p>
+          )}
+
+          {open === null && (
+            <div style={{ display: 'grid', gap: '0.5rem' }} role="radiogroup" aria-label="Why">
+              {reasons.map((r) => (
+                <label key={r.value} style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start' }}>
+                  <input type="radio" name="delay-reason" checked={reason === r.value} onChange={() => pickReason(r.value)} style={{ marginTop: '0.2rem' }} />
+                  <span>
+                    {r.label}
+                    <span style={hintStyle}>{r.hint}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
           )}
 
           {choices.length > 0 && (
@@ -159,7 +217,7 @@ export function DeliveryDelayModal({ orderId, parcel, onClose, onDone }: {
                 onChange={(e) => setNote(e.target.value)}
                 rows={3}
                 maxLength={500}
-                placeholder="The van has been held up by a breakdown on the M25."
+                placeholder={missed ? 'The driver called at 10:40 and left a card.' : 'The van has been held up by a breakdown on the M25.'}
                 style={{ ...fieldStyle, resize: 'vertical' }}
               />
               <span style={hintStyle}>Shown in the email and on their order page.</span>
@@ -182,7 +240,7 @@ export function DeliveryDelayModal({ orderId, parcel, onClose, onDone }: {
         <div style={{ padding: '0.75rem 1.25rem', borderTop: '1px solid var(--color-border)', display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
           <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
           <button type="button" className="btn btn-primary" disabled={saving || (needsDate && !date)} onClick={save}>
-            {saving ? 'Saving…' : givingPromisedDay ? 'Save new date' : 'Report delay'}
+            {saving ? 'Saving…' : givingPromisedDay ? 'Save new date' : missed ? 'Report missed delivery' : 'Report delay'}
           </button>
         </div>
       </div>

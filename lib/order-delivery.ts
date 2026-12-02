@@ -107,6 +107,9 @@ export type DeliveryDelayNote = {
   /** 'today': running late, still trying today. 'rebooking': a new day to
    *  follow. */
   kind: ShpDeliveryDelay
+  /** A delivery the customer was not in for (migration 082): worded as being
+   *  rebooked, without an apology. */
+  missed: boolean
   /** Staff's sentence for the customer, '' for none. */
   note: string
 }
@@ -195,7 +198,7 @@ export function parcelDelivery(
       : null,
     contact: failed || arrived || date ? null : courierContactFor(config, shipment),
     delay: delayKind && !failed && !arrived
-      ? { kind: delayKind, note: delayNoteForCustomer(shipment.deliveryDelayNote) }
+      ? { kind: delayKind, missed: shipment.deliveryDelayReason === 'missed', note: delayNoteForCustomer(shipment.deliveryDelayNote) }
       : null,
     showTracking: customerMaySeeTracking(config, shipment),
     trackingLabel: courier?.trackingLinkLabel.trim() || DEFAULT_TRACKING_LABEL,

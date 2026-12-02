@@ -293,6 +293,34 @@ export const shopEmailTemplates: EmailTemplateDef[] = [
     transactional: false,
   },
   {
+    // A delivery the customer was not in for, rebooked through "Report a
+    // delay" with the reason set to a missed delivery (migration 082). The
+    // same two versions as 'Delivery delayed' - the new day already known, or
+    // one to follow - but no apology: the van turned up. See
+    // lib/delivery-delay-email.ts.
+    key: 'shop.delivery-missed',
+    label: 'Missed delivery rebooked',
+    subject: '{{#if hasNewDay}}Your delivery has been rebooked for {{deliveryDayWhen}}{{/if}}{{#if noNewDay}}Your delivery for order {{orderNumber}} is being rebooked{{/if}}',
+    bodyHtml:
+      '<p>Hi {{customerName}},</p><p>The courier was not able to hand over your delivery for order <strong>{{orderNumber}}</strong>, so it is being rebooked.</p>{{#if hasDelayNote}}<p>{{delayNote}}</p>{{/if}}{{#if hasNewDayOnly}}<p>It is now booked in for <strong>{{deliveryDay}}</strong>. We do not have a time for it yet, and will email you as soon as we do.</p>{{/if}}{{#if hasNewDayWindow}}<p>It is now booked in for <strong>{{deliveryDay}}</strong>, {{deliveryWindow}}.</p>{{/if}}{{#if noNewDay}}<p>We do not have the new delivery date yet. As soon as we do, we will email you with it.</p>{{/if}}{{#if hasParcelItems}}<p><strong>In this delivery:</strong></p>{{parcelItems}}{{/if}}{{#if hasNewDay}}<p>Please make sure somebody is in to take it this time.</p>{{/if}}{{#if hasFaq}}<p><a href="{{faqUrl}}">Questions about your delivery</a> - what happens on the day, and what to do if it does not suit.</p>{{/if}}<p>Thanks - {{shopName}}.</p>{{#if hasOrderUrl}}<p>Keep track of your order at <a href="{{orderUrl}}">{{orderUrl}}</a></p>{{/if}}',
+    mergeTags: ['customerName', 'orderNumber', 'delayNote', 'hasDelayNote', 'deliveryDay', 'deliveryDayWhen', 'deliveryWindow', 'hasNewDay', 'hasNewDayOnly', 'hasNewDayWindow', 'noNewDay', 'parcelItems', 'hasParcelItems', 'carrier', 'hasCarrier', 'faqUrl', 'hasFaq', 'shopName', 'orderUrl', 'hasOrderUrl'],
+    rawTags: ['parcelItems'],
+    transactional: false,
+  },
+  {
+    // The second half of a missed delivery rebooked with no day: the day, now
+    // that there is one - typed in, or booked by the courier's own tracking.
+    // See lib/delivery-delay-email.ts.
+    key: 'shop.delivery-missed-new-date',
+    label: 'Missed delivery: new date',
+    subject: 'Your delivery for order {{orderNumber}} has been rebooked',
+    bodyHtml:
+      '<p>Hi {{customerName}},</p><p>Your missed delivery for order <strong>{{orderNumber}}</strong> has been rebooked.</p>{{#if hasNewDayOnly}}<p>It is booked in for <strong>{{deliveryDay}}</strong>. We do not have a time for it yet, and will email you as soon as we do.</p>{{/if}}{{#if hasNewDayWindow}}<p>It is booked in for <strong>{{deliveryDay}}</strong>, {{deliveryWindow}}.</p>{{/if}}{{#if hasParcelItems}}<p><strong>Arriving:</strong></p>{{parcelItems}}{{/if}}{{#if hasCarrier}}<p>Coming with {{carrier}}.</p>{{/if}}{{#if hasSeveralParcels}}<p>It is coming in <strong>{{parcelCount}} parcels</strong>, and the courier may bring them separately, so please do not worry if they do not all turn up together. Your order page shows where each one has got to.</p>{{/if}}<p>Please make sure somebody is in to take it this time.</p>{{#if hasFaq}}<p><a href="{{faqUrl}}">Questions about your delivery</a> - what happens on the day, and what to do if it does not suit.</p>{{/if}}<p>Thanks for shopping with {{shopName}}.</p>{{#if hasOrderUrl}}<p>Keep track of your order at <a href="{{orderUrl}}">{{orderUrl}}</a></p>{{/if}}',
+    mergeTags: ['parcelCount', 'hasSeveralParcels', 'customerName', 'orderNumber', 'deliveryDay', 'deliveryDayWhen', 'deliveryWindow', 'hasNewDayOnly', 'hasNewDayWindow', 'parcelItems', 'hasParcelItems', 'carrier', 'hasCarrier', 'faqUrl', 'hasFaq', 'shopName', 'orderUrl', 'hasOrderUrl'],
+    rawTags: ['parcelItems'],
+    transactional: false,
+  },
+  {
     // Some couriers do not book a day with the customer from the shop's end:
     // the customer has to ring or chat and agree one. Sent when staff flag a
     // parcel as needing that, from the order screen - see
@@ -700,6 +728,8 @@ export const SHOP_TRIGGER_TO_TEMPLATE_KEY: Record<string, string> = {
   DELIVERY_RUNNING_LATE: 'shop.delivery-running-late',
   DELIVERY_DELAYED: 'shop.delivery-delayed',
   DELIVERY_NEW_DATE: 'shop.delivery-new-date',
+  DELIVERY_MISSED: 'shop.delivery-missed',
+  DELIVERY_MISSED_NEW_DATE: 'shop.delivery-missed-new-date',
   COURIER_CONTACT: 'shop.courier-contact',
   CHARGE_RAISED: 'shop.charge-raised',
   CHARGE_PAID: 'shop.charge-paid',

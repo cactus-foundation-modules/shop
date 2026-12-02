@@ -142,6 +142,24 @@ export const shopSmsTemplates: SmsTemplateDef[] = [
     transactional: false,
   },
   {
+    // A missed delivery rebooked (migration 082): the delay texts without the
+    // apology.
+    key: 'shop.delivery-missed',
+    label: 'Missed delivery rebooked',
+    body: '{{shopName}}: your delivery for order {{orderNumber}} could not be handed over and is being rebooked.{{#if hasNewDay}} It is now booked for {{deliveryDay}}.{{/if}}{{#if noNewDay}} We will be in touch with the new date.{{/if}}',
+    mergeTags: ['shopName', 'customerName', 'orderNumber', 'carrier', 'delayNote', 'hasDelayNote', 'deliveryDay', 'deliveryWindow', 'hasNewDay', 'hasNewDayOnly', 'hasNewDayWindow', 'noNewDay', 'orderUrl', 'hasOrderUrl'],
+    requiredTags: ['orderNumber'],
+    transactional: false,
+  },
+  {
+    key: 'shop.delivery-missed-new-date',
+    label: 'Missed delivery: new date',
+    body: '{{shopName}}: your missed delivery for order {{orderNumber}} is now booked for {{deliveryDay}}{{#if hasNewDayWindow}}, {{deliveryWindow}}{{/if}}.',
+    mergeTags: ['shopName', 'customerName', 'orderNumber', 'carrier', 'deliveryDay', 'deliveryWindow', 'hasNewDayOnly', 'hasNewDayWindow', 'orderUrl', 'hasOrderUrl'],
+    requiredTags: ['orderNumber', 'deliveryDay'],
+    transactional: false,
+  },
+  {
     key: 'shop.courier-contact',
     label: 'Contact the courier to arrange delivery',
     body: '{{shopName}}: please contact {{carrier}} to arrange delivery of order {{orderNumber}}.{{#if hasContactPhone}} Call {{contactPhone}}.{{/if}}{{#if hasTrackingNumber}} Quote tracking number {{trackingNumber}}.{{/if}}',
@@ -272,6 +290,8 @@ export const SHOP_TRIGGER_TO_SMS_KEY: Record<string, string> = {
   DELIVERY_RUNNING_LATE: 'shop.delivery-running-late',
   DELIVERY_DELAYED: 'shop.delivery-delayed',
   DELIVERY_NEW_DATE: 'shop.delivery-new-date',
+  DELIVERY_MISSED: 'shop.delivery-missed',
+  DELIVERY_MISSED_NEW_DATE: 'shop.delivery-missed-new-date',
   COURIER_CONTACT: 'shop.courier-contact',
   REQUEST_RECEIVED: 'shop.request-received',
   REQUEST_APPROVED: 'shop.request-approved',

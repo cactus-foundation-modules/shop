@@ -19,6 +19,11 @@ import type { ShpShipment } from '@/modules/shop/lib/types'
 //   new-date   'Delivery delayed', with the new day (hasNewDay)
 //   later      'Delayed delivery: new date' - the day a rebooking promised
 //
+// A delay reported as a missed delivery (migration 082, the customer was not
+// in) goes as 'Missed delivery rebooked' and 'Missed delivery: new date'
+// instead - the same news, without the apology. Which is read from the parcel,
+// so the new day the courier's own tracking books later is worded to match.
+//
 // No once-only stamps. Each is sent because a member of staff pressed a button
 // asking for it to be, and a delay reported twice is two pieces of news.
 //
@@ -104,7 +109,8 @@ export async function sendDeliveryDelayEmail(params: {
   const vars: Record<string, string> = { ...base, ...await newDayVars(shipment) }
   if (params.kind === 'new-date' && vars.hasNewDay !== 'true') return false
   await stampWhenItCarriesTheWindow(shipment, vars)
-  await notifyOrderCustomer('DELIVERY_DELAYED', order, vars, { shipmentId: shipment.id })
+  const trigger = shipment.deliveryDelayReason === 'missed' ? 'DELIVERY_MISSED' : 'DELIVERY_DELAYED'
+  await notifyOrderCustomer(trigger, order, vars, { shipmentId: shipment.id })
   return true
 }
 
@@ -117,7 +123,8 @@ export async function sendDeliveryNewDateEmail(params: { orderId: string; shipme
   const day = await newDayVars(shipment)
   if (day.hasNewDay !== 'true') return false
   await stampWhenItCarriesTheWindow(shipment, day)
-  await notifyOrderCustomer('DELIVERY_NEW_DATE', order, { ...await parcelEmailVars(order, shipment), ...day }, { shipmentId: shipment.id })
+  const trigger = shipment.deliveryDelayReason === 'missed' ? 'DELIVERY_MISSED_NEW_DATE' : 'DELIVERY_NEW_DATE'
+  await notifyOrderCustomer(trigger, order, { ...await parcelEmailVars(order, shipment), ...day }, { shipmentId: shipment.id })
   return true
 }
 

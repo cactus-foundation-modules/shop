@@ -6,6 +6,7 @@ import { Prisma } from '@prisma/client'
 import { expandLinesToParts } from '@/modules/shop/lib/db/product-components'
 import { outstandingUnits, unrefundedCancelledUnits } from '@/modules/shop/lib/order-requests'
 import type {
+  ShpDeliveryDelayReason,
   ShpOrderDispatchSummary,
   ShpOrderItemDispatch,
   ShpShipment,
@@ -60,6 +61,8 @@ function mapShipment(r: Record<string, unknown>): ShpShipment {
     deliveryDelayedAt: (r.delivery_delayed_at as Date | null) ?? null,
     deliveryDelayedFrom: (r.delivery_delayed_from as string | null) ?? null,
     deliveryDelayNote: (r.delivery_delay_note as string | null) ?? null,
+    // Migration 082. Anything but 'missed' reads as the shop's own delay.
+    deliveryDelayReason: r.delivery_delay_reason === 'missed' ? 'missed' : null,
     // Migration 068. Absent reads as false: a parcel recorded before it was
     // never quiet.
     quietCustomerEmails: r.quiet_customer_emails === true,
@@ -659,6 +662,8 @@ export async function recordDeliveryDelay(shipmentId: string, orderId: string, i
   kind: 'today' | 'rebooking' | 'new-date'
   missedDay: string | null
   note: string | null
+  /** Why (migration 082). Running late today is always the shop's own. */
+  reason?: ShpDeliveryDelayReason
   newDate?: string | null
   slotStart?: string | null
   slotEnd?: string | null
@@ -666,6 +671,7 @@ export async function recordDeliveryDelay(shipmentId: string, orderId: string, i
   told?: boolean
 }): Promise<boolean> {
   const delay = input.kind === 'new-date' ? null : input.kind
+  const reason = input.kind !== 'today' && input.reason === 'missed' ? 'missed' : 'ours'
   const booking = input.kind === 'today'
     ? Prisma.empty
     : input.kind === 'rebooking'
@@ -682,6 +688,7 @@ export async function recordDeliveryDelay(shipmentId: string, orderId: string, i
         "delivery_delayed_at" = CURRENT_TIMESTAMP,
         "delivery_delayed_from" = ${input.missedDay}::text,
         "delivery_delay_note" = ${input.note}::text,
+        "delivery_delay_reason" = ${reason}::text,
         "updated_at" = CURRENT_TIMESTAMP${booking}
     WHERE "id" = ${shipmentId} AND "order_id" = ${orderId}
   `
@@ -719,6 +726,7 @@ export async function clearDeliveryDelay(shipmentId: string, orderId: string): P
         "delivery_delayed_at" = NULL,
         "delivery_delayed_from" = NULL,
         "delivery_delay_note" = NULL,
+        "delivery_delay_reason" = NULL,
         "updated_at" = CURRENT_TIMESTAMP
     WHERE "id" = ${shipmentId} AND "order_id" = ${orderId}
   `

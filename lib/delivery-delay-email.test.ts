@@ -142,3 +142,32 @@ describe('one email per piece of news', () => {
     expect(notify).toHaveBeenCalledWith('DELIVERY_DELAYED', expect.anything(), expect.objectContaining({ hasNewDayOnly: 'true', deliveryWindow: '' }), { shipmentId: 's1' })
   })
 })
+
+describe('a missed delivery (082) is worded as rebooked, not delayed', () => {
+  const missed = {
+    id: 's1', orderId: 'ord-1', deliveryDelay: 'rebooking' as const, deliveryDelayedFrom: '2026-10-09', deliveredAt: null,
+    quietCustomerEmails: false, slotNotifiedAt: null, deliveryDelayNote: null, deliveryDelayReason: 'missed' as const,
+    deliveryDate: null, deliverySlotStart: null, deliverySlotEnd: null, deliveryWindowFrom: null, deliveryWindowTo: null, items: [],
+  }
+
+  it('reported with no new day, it sends the missed-delivery email saying the date will follow', async () => {
+    shipments.mockResolvedValue([missed])
+    expect(await sendDeliveryDelayEmail({ orderId: 'ord-1', shipmentId: 's1', kind: 'rebooking' })).toBe(true)
+    expect(notify).toHaveBeenCalledWith('DELIVERY_MISSED', expect.anything(), expect.objectContaining({ noNewDay: 'true' }), { shipmentId: 's1' })
+  })
+
+  it('the new day the courier books for it later goes as the missed-delivery new date', async () => {
+    shipments.mockResolvedValue([{
+      ...missed, deliveryDelay: null, deliveryDate: '2026-10-15',
+      deliveryWindowFrom: thursday.windowFrom, deliveryWindowTo: thursday.windowTo,
+    }])
+    expect(await maybeAnswerDelayFromCourier({ ...parcel, deliveryDelay: 'rebooking' }, thursday, tz)).toBe(true)
+    expect(notify).toHaveBeenCalledWith('DELIVERY_MISSED_NEW_DATE', expect.anything(), expect.objectContaining({ deliveryDay: expect.any(String) }), { shipmentId: 's1' })
+  })
+
+  it('a delay held up on the shop\'s side keeps the ordinary delayed email', async () => {
+    shipments.mockResolvedValue([{ ...missed, deliveryDelayReason: null }])
+    await sendDeliveryDelayEmail({ orderId: 'ord-1', shipmentId: 's1', kind: 'rebooking' })
+    expect(notify).toHaveBeenCalledWith('DELIVERY_DELAYED', expect.anything(), expect.anything(), { shipmentId: 's1' })
+  })
+})

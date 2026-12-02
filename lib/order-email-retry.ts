@@ -74,6 +74,8 @@ const DELIVERY_NEWS = [
   'DELIVERY_NEW_DATE',
   'DELIVERY_DELAYED',
   'DELIVERY_RUNNING_LATE',
+  'DELIVERY_MISSED',
+  'DELIVERY_MISSED_NEW_DATE',
 ] as const
 
 export function triggersReplacedBy(trigger: string): readonly string[] {

@@ -881,6 +881,11 @@ CREATE TABLE IF NOT EXISTS "shp_shipments" (
     "delivery_delayed_at" TIMESTAMP(3),
     "delivery_delayed_from" TEXT,
     "delivery_delay_note" TEXT,
+    -- Why: 'ours' (held up on the shop's side) or 'missed' (the courier
+    -- called and nobody could take it). NULL reads as 'ours'. Kept once the
+    -- delay closes, so the new-date email still knows which it was. Also
+    -- shipped as migrations/082_delivery_delay_reason.sql.
+    "delivery_delay_reason" TEXT,
     -- Where the courier's own tracking says the parcel has got to, read on a
     -- schedule rather than while a customer waits. The stage is kept in the
     -- courier's own words and translated at READ time, so an owner correcting
@@ -970,6 +975,8 @@ CREATE TABLE IF NOT EXISTS "shp_shipments" (
             ("delivery_delay" IS NULL OR "delivery_delay" IN ('today', 'rebooking'))
             AND ("delivery_delayed_from" IS NULL OR "delivery_delayed_from" ~ '^\d{4}-\d{2}-\d{2}$')
         ),
+    CONSTRAINT "shp_shipments_delivery_delay_reason_check"
+        CHECK ("delivery_delay_reason" IS NULL OR "delivery_delay_reason" IN ('ours', 'missed')),
     CONSTRAINT "shp_shipments_pkey" PRIMARY KEY ("id"),
     CONSTRAINT "shp_shipments_order_id_fkey" FOREIGN KEY ("order_id") REFERENCES "shp_orders"("id") ON DELETE CASCADE
 );

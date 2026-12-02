@@ -596,7 +596,7 @@ describe('parcelDelivery with a reported delay', () => {
       deliveryDelay: 'today', deliveryDelayedFrom: '2026-09-10', deliveryDelayedAt: now,
       deliveryDelayNote: '  Van  broke down. ',
     }), now, 'Europe/London')
-    expect(delivery.delay).toEqual({ kind: 'today', note: 'Van broke down.' })
+    expect(delivery.delay).toEqual({ kind: 'today', missed: false, note: 'Van broke down.' })
     expect(delivery.day).toBe('today')
     const steps = orderProgressSteps({
       order: { status: 'SHIPPED', paymentStatus: 'PAID', paidAt: now, createdAt: now },
@@ -630,7 +630,7 @@ describe('parcelDelivery with a reported delay, after the window', () => {
   })
 
   it('puts a parcel coming tomorrow on the rail ahead of one waiting on a new day', () => {
-    const waiting = { ...booked('a', '', 'upcoming'), progress: null, day: '', delay: { kind: 'rebooking' as const, note: '' } }
+    const waiting = { ...booked('a', '', 'upcoming'), progress: null, day: '', delay: { kind: 'rebooking' as const, missed: false, note: '' } }
     const tomorrow = booked('b', '2026-09-11', 'upcoming')
     expect(railDelivery([waiting, tomorrow])?.shipmentId).toBe('b')
     expect(railDelivery([waiting])?.shipmentId).toBe('a')
