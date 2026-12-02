@@ -29,6 +29,8 @@ import { RecommendationsPanel } from '@/modules/shop/components/admin/product-ed
 import { SeoPanel } from '@/modules/shop/components/admin/product-editor/panels/seo'
 import { productHref, type ProductUrlStyle } from '@/modules/shop/lib/product-url'
 import { StockPanel } from '@/modules/shop/components/admin/product-editor/panels/stock'
+import { SupplierPreviewCard } from '@/modules/shop/components/admin/product-editor/SupplierPreviewCard'
+import { supplierPreviewLink } from '@/modules/shop/lib/supplier-preview-link'
 import { fetchShopPublicConfig } from '@/modules/shop/lib/public-config-client'
 
 /** A tab contributed by another module through `shop.product-editor-sections`. */
@@ -545,6 +547,16 @@ export function ProductEditor({ productId, extraTabs = [], mediaSections = [], i
                 <option value="ARCHIVED">Archived, hidden and unbuyable</option>
               </select>
             </div>
+
+            {/* Only on a draft: an Active product is public anyway, and an
+                Archived one stays shut whatever password it carries. Keyed off
+                the SAVED status, since the storefront goes by what is saved. */}
+            {baseline?.form.status === 'DRAFT' && f.status === 'DRAFT' && (
+              <SupplierPreviewCard
+                productId={productId}
+                pageUrl={baseline.form.slug && siteUrl ? supplierPreviewLink(`${siteUrl}${productHref(baseline.form.slug, productUrlStyle)}`) : null}
+              />
+            )}
 
             <div className="spe-card">
               <h2 className="spe-card-title">At a glance</h2>

@@ -209,6 +209,11 @@ CREATE TABLE IF NOT EXISTS "shp_products" (
     -- is the whole difference between this and catalogue_hidden above.
     "parts_only" BOOLEAN NOT NULL DEFAULT false,
 
+    -- A share code that opens this product's page to outsiders while it is a
+    -- draft (083_supplier_preview_password.sql). NULL = staff only, as ever.
+    -- Never mapped onto ShpProduct; lib/supplier-preview.ts owns it.
+    "preview_password" TEXT,
+
     -- The owner's own "keep this one off the featured shelves" tick. Nothing to
     -- do with catalogue_hidden above: the product stays in its categories,
     -- collections, search and its own page, it just never appears on a

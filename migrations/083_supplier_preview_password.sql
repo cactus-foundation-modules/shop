@@ -1,0 +1,23 @@
+-- ---------------------------------------------------------------------------
+-- 083 - A password that opens one draft product's page to people outside.
+--
+-- A draft is a page-not-found to everyone but signed-in staff. A shop listing
+-- something new often wants a supplier or a partner to check it before it goes
+-- on sale, without giving them an account.
+--
+--   shp_products.preview_password
+--       NULL     no outside preview: the draft behaves exactly as before.
+--       text     anyone with the product's address and this password sees the
+--                draft page (unindexed, with a banner saying it is a preview).
+--                Kept readable rather than hashed on purpose: it is a share
+--                code the owner hands out and needs to read back to send again,
+--                not anybody's account password. Only works while the product
+--                is a draft - setting it Active makes it public anyway, and
+--                Archived keeps it shut whatever this says.
+--       Never on ShpProduct, so it can never ride out in a public product
+--       payload. Read and written by lib/supplier-preview.ts alone.
+--
+-- Idempotent, and the same column sits in 001_initial.sql for a fresh install.
+-- ---------------------------------------------------------------------------
+
+ALTER TABLE "shp_products" ADD COLUMN IF NOT EXISTS "preview_password" TEXT;

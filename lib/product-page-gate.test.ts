@@ -2,9 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 vi.mock('@/modules/shop/lib/access', () => ({ canPreviewDraftProducts: vi.fn() }))
 vi.mock('@/modules/shop/lib/product-page-resolver', () => ({ resolveAliasedProduct: vi.fn() }))
+vi.mock('@/modules/shop/lib/supplier-preview', () => ({ hasSupplierPreviewAccess: vi.fn() }))
 
 import { canPreviewDraftProducts } from '@/modules/shop/lib/access'
 import { resolveAliasedProduct } from '@/modules/shop/lib/product-page-resolver'
+import { hasSupplierPreviewAccess } from '@/modules/shop/lib/supplier-preview'
 import { getProductStorefrontReachability, resolveProductForProductPage } from '@/modules/shop/lib/product-page-gate'
 import type { ShpProduct } from '@/modules/shop/lib/types'
 
@@ -22,6 +24,8 @@ const product = (over: Partial<ShpProduct>): ShpProduct =>
 beforeEach(() => {
   vi.mocked(canPreviewDraftProducts).mockReset()
   vi.mocked(resolveAliasedProduct).mockReset()
+  vi.mocked(hasSupplierPreviewAccess).mockReset()
+  vi.mocked(hasSupplierPreviewAccess).mockResolvedValue(false)
 })
 
 describe('getProductStorefrontReachability', () => {
@@ -89,5 +93,36 @@ describe('resolveProductForProductPage', () => {
       product: parent,
       draftPreview: false,
     })
+  })
+})
+
+describe('supplier preview', () => {
+  it('lets a password holder see a draft page, flagged as theirs', async () => {
+    vi.mocked(canPreviewDraftProducts).mockResolvedValue(false)
+    vi.mocked(hasSupplierPreviewAccess).mockResolvedValue(true)
+    const draft = product({ status: 'DRAFT' })
+    expect(await resolveProductForProductPage('chair', draft)).toEqual({ product: draft, draftPreview: true, supplierPreview: true })
+  })
+
+  // Questions and back-in-stock alerts ask without the option: a previewer
+  // must not leave either against a product that is not on sale.
+  it('is off unless the caller asks for it', async () => {
+    vi.mocked(canPreviewDraftProducts).mockResolvedValue(false)
+    vi.mocked(hasSupplierPreviewAccess).mockResolvedValue(true)
+    expect(await getProductStorefrontReachability(product({ status: 'DRAFT' }))).toEqual({ reachable: false })
+    expect(hasSupplierPreviewAccess).not.toHaveBeenCalled()
+  })
+
+  it('treats staff as staff even when they also hold the password', async () => {
+    vi.mocked(canPreviewDraftProducts).mockResolvedValue(true)
+    vi.mocked(hasSupplierPreviewAccess).mockResolvedValue(true)
+    const draft = product({ status: 'DRAFT' })
+    expect(await resolveProductForProductPage('chair', draft)).toEqual({ product: draft, draftPreview: true })
+  })
+
+  it('still 404s without the password', async () => {
+    vi.mocked(canPreviewDraftProducts).mockResolvedValue(false)
+    vi.mocked(resolveAliasedProduct).mockResolvedValue(null)
+    expect(await resolveProductForProductPage('chair', product({ status: 'DRAFT' }))).toBeNull()
   })
 })

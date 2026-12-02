@@ -22,6 +22,8 @@ import {
   ShopStockHiddenBanner,
 } from '@/modules/shop/components/public/ShopClosedNotice'
 import { resolveProductForProductPage } from '@/modules/shop/lib/product-page-gate'
+import { supplierPreviewAvailable } from '@/modules/shop/lib/supplier-preview'
+import { SupplierPreviewPasswordForm } from '@/modules/shop/components/public/SupplierPreviewPasswordForm'
 import { getProductPageStockGate } from '@/modules/shop/lib/stock-visibility'
 import { injectProductContext } from '@/modules/shop/lib/inject-product-context'
 import type { PuckData, ShpProduct } from '@/modules/shop/lib/types'
@@ -108,7 +110,11 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   // metadata once the page calls notFound(), but only while no
   // global-not-found convention exists - adding one flips metadata resolution
   // back to the page and would publish a hidden product's name.
-  if (!resolved) return {}
+  if (!resolved) {
+    // The password form a preview-protected draft shows: no name, never indexed.
+    if (found && (await supplierPreviewAvailable(found))) return { title: 'Preview', robots: { index: false, follow: false } }
+    return {}
+  }
   const { product: visible, draftPreview } = resolved
   if ((await getProductPageStockGate(visible.id)).notFound) return {}
   const isDirectListing = found && found.id === visible.id && found.status === 'ACTIVE' && !found.catalogueHidden
@@ -152,8 +158,13 @@ export async function ShopProductPageView({ params, searchParams }: Props) {
 
   const found = await getProduct(slug)
   const resolved = await resolveProductForProductPage(slug, found)
-  if (!resolved) notFound()
-  const { product, draftPreview } = resolved
+  if (!resolved) {
+    // A draft the owner has put a preview password on asks for it instead of
+    // 404ing. The form names nothing about the product (lib/supplier-preview.ts).
+    if (found && (await supplierPreviewAvailable(found))) return <SupplierPreviewPasswordForm slug={found.slug} />
+    notFound()
+  }
+  const { product, draftPreview, supplierPreview } = resolved
 
   // A shop set to hide sold-out products everywhere turns this page away too.
   // Checked on the product that will actually render, so a variant deep link is
@@ -185,7 +196,9 @@ export async function ShopProductPageView({ params, searchParams }: Props) {
   return (
     <div style={{ maxWidth: 1200, margin: '0 auto', padding: '0 1.5rem 2rem' }}>
       {gate.staffPreview && <ShopStaffPreviewBanner />}
-      {draftPreview && <ShopDraftPreviewBanner sparePart={product.partsOnly && product.status === 'ACTIVE'} />}
+      {draftPreview && (
+        <ShopDraftPreviewBanner sparePart={product.partsOnly && product.status === 'ACTIVE'} supplier={supplierPreview === true} />
+      )}
       {stock.staffPreview && <ShopStockHiddenBanner />}
       <CactusRender config={getModuleLayoutPuckRscConfig('shopProduct') as any} data={data as Data} />
     </div>

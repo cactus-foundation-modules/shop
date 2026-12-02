@@ -42,7 +42,16 @@ export function ShopStockHiddenBanner() {
 // A spare part shares the draft's gate (lib/product-page-gate.ts) but not its
 // cure: setting a part to Active changes nothing for customers, so it gets its
 // own sentence.
-export function ShopDraftPreviewBanner({ sparePart = false }: { sparePart?: boolean }) {
+export function ShopDraftPreviewBanner({ sparePart = false, supplier = false }: { sparePart?: boolean; supplier?: boolean }) {
+  // An outsider let in by the draft's preview password (lib/supplier-preview.ts).
+  // Told what they are looking at, not how to publish it.
+  if (supplier) {
+    return (
+      <p style={bannerStyle}>
+        This is a private preview of a product that is not on sale yet. Please do not share this page or its password.
+      </p>
+    )
+  }
   if (sparePart) {
     return (
       <p style={bannerStyle}>
