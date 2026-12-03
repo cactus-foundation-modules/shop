@@ -150,12 +150,12 @@ const SAMPLE_LINES: ValidatedLine[] = [
       key: 'shippingTier', label: 'Delivery', value: 'standard', optionsSelfLabelled: true, renderAs: 'summary',
       options: [
         {
-          value: 'standard', label: 'Standard by Tuesday (included)', priceAdjust: 0, description: 'Left in your porch if you are out.',
-          summary: { headline: 'Arrives by Tue 12 Aug', secondary: 'Standard', switchLabel: 'Standard by Tuesday', priceLabel: 'Free' },
+          value: 'standard', label: 'Standard, estimated by Tuesday (included)', priceAdjust: 0, description: 'Left in your porch if you are out.',
+          summary: { headline: 'Estimated by Tue 12 Aug', secondary: 'Standard', switchLabel: 'Standard, estimated by Tuesday', priceLabel: 'Free' },
         },
         {
-          value: 'express', label: 'Express by Monday (+£4.95)', priceAdjust: 4.95,
-          summary: { headline: 'Arrives by Mon 11 Aug', secondary: 'Express', switchLabel: 'Express by Monday', priceLabel: '+£4.95' },
+          value: 'express', label: 'Express, estimated by Monday (+£4.95)', priceAdjust: 4.95,
+          summary: { headline: 'Estimated by Mon 11 Aug', secondary: 'Express', switchLabel: 'Express, estimated by Monday', priceLabel: '+£4.95' },
         },
       ],
     },
@@ -213,7 +213,7 @@ export function CartFullClient(props: CartFullOptions & { preview?: boolean; sec
   const [hasLoaded, setHasLoaded] = useState(preview ?? false)
   // Whole-basket notes other modules contributed to this validate (a delivery
   // module's "everything by Fri 4 Sep"). Shop displays them, never composes them.
-  const [notes, setNotes] = useState<string[]>(preview ? ['Everything gets to you by Tue 12 Aug'] : [])
+  const [notes, setNotes] = useState<string[]>(preview ? ['Estimated by Tue 12 Aug for everything'] : [])
   // Shop's own order-size line, kept apart from the author-dressed notes above
   // so it is drawn whatever the author set those to - see CartDeductionNote.
   const [deductionNotes, setDeductionNotes] = useState<CartDeductionNote[]>(
