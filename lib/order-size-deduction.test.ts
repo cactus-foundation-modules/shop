@@ -303,9 +303,9 @@ describe('the copy', () => {
       lead: '',
       now: '£110',
       tail: ' each when you buy 4 or more',
-      mix: 'Or mix and match: spend £350 on Dynamic Office Solutions offers, counted at their offer prices.',
+      mix: 'Or mix and match: they all drop once your Dynamic Office Solutions offers come to £350 or more at the lower prices.',
       units: 4,
-      text: '£110 each when you buy 4 or more\nOr mix and match: spend £350 on Dynamic Office Solutions offers, counted at their offer prices.',
+      text: '£110 each when you buy 4 or more\nOr mix and match: they all drop once your Dynamic Office Solutions offers come to £350 or more at the lower prices.',
     })
 
     expect(orderSizeDeductionLineParts({
@@ -328,7 +328,7 @@ describe('the copy', () => {
     const one = orderSizeDeductionLineParts({ reducedPrice: 400, supplier: DYNAMIC, threshold: 350, currencySymbol: currency })
     expect(one.units).toBeNull()
     expect(one.mix).toBeNull()
-    expect(one.text).toBe('Get it for just £400 when you spend £350 or more on Dynamic Office Solutions offer prices')
+    expect(one.text).toBe('Get it for just £400 once your Dynamic Office Solutions offers come to £350 or more at the lower prices')
     // Nothing per item to count with.
     expect(orderSizeDeductionLineParts({ reducedPrice: 0, supplier: DYNAMIC, threshold: 350, currencySymbol: currency }).units).toBeNull()
   })
@@ -351,10 +351,10 @@ describe('the copy', () => {
 
   it('says it the four approved ways', () => {
     expect(orderSizeDeductionLine({ reducedPrice: 110, supplier: DYNAMIC, threshold: 350, currencySymbol: currency }))
-      .toBe('£110 each when you buy 4 or more\nOr mix and match: spend £350 on Dynamic Office Solutions offers, counted at their offer prices.')
+      .toBe('£110 each when you buy 4 or more\nOr mix and match: they all drop once your Dynamic Office Solutions offers come to £350 or more at the lower prices.')
 
     expect(orderSizeDeductionRangeLine({ reducedPrice: 110, supplier: DYNAMIC, threshold: 350, currencySymbol: currency }))
-      .toBe('Some options drop to £110 each when you buy 4 or more\nOr mix and match: spend £350 on Dynamic Office Solutions offers, counted at their offer prices.')
+      .toBe('Some options drop to £110 each when you buy 4 or more\nOr mix and match: they all drop once your Dynamic Office Solutions offers come to £350 or more at the lower prices.')
 
     const short = orderSizeDeductionStates(
       [line({ unitPrice: 116, quantity: 4, lineSubtotal: 288, deduction: 6 })],

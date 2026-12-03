@@ -151,10 +151,10 @@ export function OrderSizeDeductionClient({
   )
 }
 
-// The supplier's name sits in the tail only on the fallback wording ("when you
-// spend £389 or more on Dynamic Office Solutions offer prices"); with a count it
-// sits in the second line instead. Linked to their page where the shop
-// publishes one, wherever it lands.
+// The supplier's name sits in the tail only on the fallback wording ("once your
+// Dynamic Office Solutions offers come to £389 or more at the lower prices");
+// with a count it sits in the second line instead. Linked to their page where
+// the shop publishes one, wherever it lands.
 function LineFigures({ figures, supplierLink }: { figures: OrderSizeDeductionFigures; supplierLink?: SupplierLink | null }) {
   return (
     <>

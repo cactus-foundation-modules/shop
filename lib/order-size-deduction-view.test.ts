@@ -14,7 +14,7 @@ describe('orderSizeDeductionView', () => {
     expect(view.lead).toBe('')
     expect(view.now).toBe('£111')
     expect(view.tail).toBe(' each when you buy 4 or more')
-    expect(view.mix).toBe('Or mix and match: spend £389 on Dynamic Office Solutions offers, counted at their offer prices.')
+    expect(view.mix).toBe('Or mix and match: they all drop once your Dynamic Office Solutions offers come to £389 or more at the lower prices.')
     expect(view.quantity).toEqual({ units: 4, current: 141, reduced: 111, taxSides: null })
   })
 

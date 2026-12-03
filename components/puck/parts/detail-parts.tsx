@@ -949,7 +949,7 @@ export function ShopDetailOrderSizeDeduction(props: OrderSizeDeductionProps) {
             <span className="spd-osd-amount">£111</span> each when you buy 4 or more
           </p>
           <p className="spd-osd-mix">
-            Or mix and match: spend £389 on <a className="spd-osd-supplier">Your Supplier</a> offers, counted at their offer prices.
+            Or mix and match: they all drop once your <a className="spd-osd-supplier">Your Supplier</a> offers come to £389 or more at the lower prices.
           </p>
         </div>
       </div>

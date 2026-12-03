@@ -375,8 +375,8 @@ export type OrderSizeDeductionLineView = {
   tail: string
   /**
    * The second line, always shown under the first where there is a count:
-   * "Or mix and match: spend £389 on Dynamic Office Solutions offers, counted at
-   * their offer prices." The count is only true of a basket of this one item;
+   * "Or mix and match: they all drop once your Dynamic Office Solutions offers
+   * come to £389 or more at the lower prices." The count is only true of a basket of this one item;
    * this is the rule as it actually stands. Null where there is no count, since
    * the first line then states the rule itself.
    */
@@ -439,8 +439,13 @@ export type OrderSizeDeductionFigures = Pick<OrderSizeDeductionLineView, 'now' |
  *
  *   £111  each when you buy 4 or more
  *   \now/ \_ tail _________________/
- *   Or mix and match: spend £389 on Dynamic Office Solutions offers, counted at their offer prices.
- *   \_ mix ______________________________________________________________________________________/
+ *   Or mix and match: they all drop once your Dynamic Office Solutions offers come to £389 or more at the lower prices.
+ *   \_ mix __________________________________________________________________________________________________________/
+ *
+ * "At the lower prices" sits beside the figure on purpose. "Counted at their
+ * offer prices" read as small print, and shoppers still added the basket up at
+ * today's prices and expected the drop at £389. Nothing says "discount": this
+ * is part of the price that stops being charged, not a discount.
  *
  * Why a count rather than the spend figure. The threshold is counted at offer
  * prices (see orderSizeDeductionStates), so "spend £389" invited a shopper to
@@ -481,12 +486,12 @@ export function orderSizeDeductionLineParts(params: {
     // "Offer prices" is what tells the shopper the threshold is counted at the
     // reduced figure, and only on the items that carry one.
     const lead = someOptionsOnly ? 'Some options drop to ' : 'Get it for just '
-    const tail = ` when you spend ${spend} or more on ${supplier} offer prices`
+    const tail = ` once your ${supplier} offers come to ${spend} or more at the lower prices`
     return { lead, now, tail, mix: null, units: null, text: `${lead}${now}${tail}` }
   }
   const lead = someOptionsOnly ? 'Some options drop to ' : ''
   const tail = ` each when you buy ${units} or more`
-  const mix = `Or mix and match: spend ${spend} on ${supplier} offers, counted at their offer prices.`
+  const mix = `Or mix and match: they all drop once your ${supplier} offers come to ${spend} or more at the lower prices.`
   return { lead, now, tail, mix, units, text: `${lead}${now}${tail}\n${mix}` }
 }
 
