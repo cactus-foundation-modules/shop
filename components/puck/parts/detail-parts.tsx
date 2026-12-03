@@ -4,7 +4,7 @@ import { RETURNS_POLICY_LABEL, returnsPolicy, returnsPolicyNote, nonReturnableNo
 import { GalleryViewportFit } from '@/modules/shop/components/public/GalleryViewportFit'
 import { ProductGallery, ProductSectionTabs, type ProductTab, type TabAction } from '@/modules/shop/components/public/ProductDetailIslands'
 import { StickyStripHeight } from '@/modules/shop/components/public/StickyStripHeight'
-import { OrderSizeDeductionClient } from '@/modules/shop/components/public/OrderSizeDeductionClient'
+import { OrderSizeDeductionClient, OrderSizeQuantityClient } from '@/modules/shop/components/public/OrderSizeDeductionClient'
 // breakpoints-shared, not breakpoints: these preview components land in the page
 // builder's client bundle, and ./breakpoints reaches prisma via lib/config/site.
 import { DEFAULT_BREAKPOINTS, type Breakpoints } from '@/modules/shop/lib/breakpoints-shared'
@@ -909,9 +909,6 @@ const orderSizeDeductionCss = `
 /* The figure is the reason anybody reads the line, so it is the one thing set
    apart - the wording around it stays at body weight. em-relative so it tracks
    the sentence if the size ever changes. */
-/* What it costs today, struck through so the figure beside it reads as the
-   better of two rather than as a second, unexplained price. */
-.spd-osd-was{color:var(--color-text-muted);text-decoration:line-through;text-decoration-thickness:1px}
 .spd-osd-amount{font-weight:600;font-size:1.1em;color:var(--color-primary)}
 /* The supplier's name, linked to their page where the shop publishes one. Same
    colour as the words around it - the figure is the thing set apart, and a
@@ -919,6 +916,22 @@ const orderSizeDeductionCss = `
    underline alone says it can be followed. */
 .spd-osd-supplier{color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px}
 .spd-osd-supplier:hover{color:var(--color-primary)}
+/* The mix-and-match rule under the count, always shown. Smaller and muted: it
+   is the small print the count rests on, not a second offer. --color-text-muted
+   on --color-bg-subtle clears AA in both themes (same pairing the struck price
+   used to use here). */
+.spd-osd-mix{margin:4px 0 0;font-size:13px;line-height:1.45;color:var(--color-text-muted)}
+`
+
+// The quantity totals under Add to basket. No box: it reads as part of the buy
+// row it sits under, and a second accent edge a few lines below the first would
+// make two announcements of one offer.
+const orderSizeQuantityCss = `
+.spd-osq-wrap{margin:8px 0 12px}
+.spd-osq-wrap:empty{display:none}
+.spd-osq-row{display:block;margin:0;font-size:14px;line-height:1.6;color:var(--color-text)}
+.spd-osq-muted{color:var(--color-text-muted)}
+.spd-osq .spd-osd-amount{font-weight:600;color:var(--color-primary)}
 `
 
 type OrderSizeDeductionProps = { _ctx?: DetailPartContext; align?: string }
@@ -933,7 +946,10 @@ export function ShopDetailOrderSizeDeduction(props: OrderSizeDeductionProps) {
       <div className="spd-osd" style={{ opacity: 0.6, ...textAlignStyle(props.align) }}>
         <div className="spd-osd-box">
           <p className="spd-osd-line">
-            Get it for just <s className="spd-osd-was">£116</s> <span className="spd-osd-amount">£110</span> when you spend £350 or more on <a className="spd-osd-supplier">Dynamic Office Solutions</a> offer prices
+            <span className="spd-osd-amount">£111</span> each when you buy 4 or more
+          </p>
+          <p className="spd-osd-mix">
+            Or mix and match: spend £389 on <a className="spd-osd-supplier">Your Supplier</a> offers, counted at their offer prices.
           </p>
         </div>
       </div>
@@ -966,6 +982,65 @@ export const shopDetailOrderSizeDeductionPuckComponent = {
   render: ShopDetailOrderSizeDeduction,
 }
 export const shopDetailOrderSizeDeductionPuckRscComponent = { ...shopDetailOrderSizeDeductionPuckComponent, render: ShopDetailOrderSizeDeductionRsc }
+
+// ---------------------------------------------------------------------------
+// Order-size deduction: quantity totals
+// ---------------------------------------------------------------------------
+//
+// Live totals for whatever the stepper reads, placed under Add to basket:
+// "3 × £141 = £423" with "4 × £111 = £444, only £21 more" beneath it, turning
+// into "4 × £111 = £444 · £120 off" once the count is reached. Its own block
+// for the same reason the line under the price is - the buy row belongs to
+// whichever module drew it - and it reads the stepper over the documented
+// purchase-quantity seam rather than reaching into either.
+//
+// Silent wherever the box under the price would be, and also on a listing
+// until a combination is settled: there is no one price to multiply until then.
+
+type OrderSizeQuantityProps = { _ctx?: DetailPartContext; align?: string }
+
+export function ShopDetailOrderSizeQuantity(props: OrderSizeQuantityProps) {
+  return (
+    <>
+      <Style css={orderSizeDeductionCss + orderSizeQuantityCss} />
+      {/* Same markup and classes as the live path, sample figures aside. */}
+      <div className="spd-osq-wrap" style={{ opacity: 0.6, ...textAlignStyle(props.align) }}>
+        <div className="spd-osq">
+          <span className="spd-osq-row">3 × £141 = £423</span>
+          <span className="spd-osq-row spd-osq-muted">4 × £111 = £444, only £21 more</span>
+        </div>
+      </div>
+    </>
+  )
+}
+
+export function ShopDetailOrderSizeQuantityRsc(props: OrderSizeQuantityProps) {
+  const ctx = props._ctx
+  if (!ctx?.orderSizeDeduction) return null
+  return (
+    <>
+      <Style css={orderSizeDeductionCss + orderSizeQuantityCss} />
+      <div className="spd-osq-wrap" style={textAlignStyle(props.align)}>
+        <OrderSizeQuantityClient
+          slug={ctx.product.slug}
+          listingId={ctx.product.id}
+          seed={ctx.orderSizeDeduction.line}
+          currencySymbol={ctx.currencySymbol}
+        />
+      </div>
+    </>
+  )
+}
+
+export const shopDetailOrderSizeQuantityPuckComponent = {
+  label: 'Product: Order-size quantity totals',
+  fields: {
+    align: { type: 'select' as const, label: 'Alignment', options: alignOptions },
+  },
+  defaultProps: { align: 'left' },
+  render: ShopDetailOrderSizeQuantity,
+}
+export const shopDetailOrderSizeQuantityPuckRscComponent = { ...shopDetailOrderSizeQuantityPuckComponent, render: ShopDetailOrderSizeQuantityRsc }
 
 // ---------------------------------------------------------------------------
 // Blurb (short description)

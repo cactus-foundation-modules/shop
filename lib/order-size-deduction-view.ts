@@ -15,6 +15,7 @@ import {
   orderSizeDeductionLineParts,
   type OrderSizeDeductionFigures,
   type OrderSizeDeductionLineView,
+  type OrderSizeDeductionQuantity,
   type OrderSizeDeductionRule,
 } from '@/modules/shop/lib/order-size-deduction'
 import { taxViewAmount, type ProductTaxView, type TaxViewSide } from '@/modules/shop/lib/tax-view-shared'
@@ -92,35 +93,46 @@ export function orderSizeDeductionView(params: DeductionViewParams): OrderSizeDe
   // What the shopper would actually pay for one, once the basket is big enough.
   // Floored at zero for the same reason the basket floors it: a mis-stamped row
   // charges nothing rather than a negative.
-  const reducedPrice = convert(Math.max(0, charged - amount))
-  // What it costs today, for the struck-through figure. Converted the same way
-  // and by the same call, so the two prices are on one side of tax and cannot
+  const storedReduced = Math.max(0, charged - amount)
+  const reducedPrice = convert(storedReduced)
+  // What one costs today, for the quantity totals. Converted the same way and
+  // by the same call, so the two prices are on one side of tax and cannot
   // disagree by a rounding penny.
   const currentPrice = convert(charged)
   const threshold = convert(rule.threshold)
-  const parts = orderSizeDeductionLineParts({
-    reducedPrice,
-    currentPrice,
+  // The count is worked out in stored terms on every side - the terms the
+  // basket tests in - so it is the same number wherever it is printed.
+  const compose = (reduced: number, limit: number) => orderSizeDeductionLineParts({
+    reducedPrice: reduced,
     supplier: rule.supplier,
-    threshold,
+    threshold: limit,
+    storedReduced,
+    storedThreshold: rule.threshold,
     currencySymbol,
     someOptionsOnly,
   })
+  const { units, ...parts } = compose(reducedPrice, threshold)
   const supplierLink = supplierHref ? { name: rule.supplier, href: supplierHref } : null
-  if (!taxView) return { ...parts, supplierLink }
+  // Only a definite product has one price to multiply. A listing still waiting
+  // on a combination gets its totals once the client island fetches the
+  // combination's own view.
+  const sellsByCount = units != null && !someOptionsOnly
+  const quantity = (sides: OrderSizeDeductionQuantity['taxSides']): OrderSizeDeductionQuantity | null =>
+    sellsByCount ? { units, current: currentPrice, reduced: reducedPrice, taxSides: sides } : null
+  if (!taxView) return { ...parts, supplierLink, quantity: quantity(null) }
 
-  // Each side composed by the same call as the line itself, so the struck
-  // figure is dropped on a side exactly when it would read equal there.
   const figuresOn = (side: TaxViewSide): OrderSizeDeductionFigures => {
-    const sideParts = orderSizeDeductionLineParts({
-      reducedPrice: taxViewAmount(reducedPrice, taxView, side),
-      currentPrice: taxViewAmount(currentPrice, taxView, side),
-      supplier: rule.supplier,
-      threshold: taxViewAmount(threshold, taxView, side),
-      currencySymbol,
-      someOptionsOnly,
-    })
-    return { was: sideParts.was, now: sideParts.now, tail: sideParts.tail }
+    const sideParts = compose(taxViewAmount(reducedPrice, taxView, side), taxViewAmount(threshold, taxView, side))
+    return { now: sideParts.now, tail: sideParts.tail, mix: sideParts.mix }
   }
-  return { ...parts, supplierLink, taxSides: { defaultSide: taxView.defaultSide, inc: figuresOn('inc'), ex: figuresOn('ex') } }
+  const pairOn = (side: TaxViewSide) => ({
+    current: taxViewAmount(currentPrice, taxView, side),
+    reduced: taxViewAmount(reducedPrice, taxView, side),
+  })
+  return {
+    ...parts,
+    supplierLink,
+    taxSides: { defaultSide: taxView.defaultSide, inc: figuresOn('inc'), ex: figuresOn('ex') },
+    quantity: quantity({ defaultSide: taxView.defaultSide, inc: pairOn('inc'), ex: pairOn('ex') }),
+  }
 }

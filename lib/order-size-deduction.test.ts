@@ -9,7 +9,9 @@ import {
   orderSizeDeductionShortfallNote,
   orderSizeDeductionLineParts,
   orderSizeDeductionStates,
+  orderSizeDeductionNudgeNote,
   tidyMoney,
+  unitsToReach,
   type OrderSizeDeductionLine,
   type OrderSizeDeductionRule,
 } from '@/modules/shop/lib/order-size-deduction'
@@ -293,31 +295,52 @@ describe('which lines actually lose money', () => {
 describe('the copy', () => {
   const currency = '£'
 
-  it('breaks the line into the parts a renderer dresses, on both wordings', () => {
+  it('breaks the box into the parts a renderer dresses, selling by the count', () => {
+    // £350 at £110 an item: three is £330, four is £440 - so four.
     expect(orderSizeDeductionLineParts({
-      reducedPrice: 110, currentPrice: 116, supplier: DYNAMIC, threshold: 350, currencySymbol: currency,
+      reducedPrice: 110, supplier: DYNAMIC, threshold: 350, currencySymbol: currency,
     })).toEqual({
-      lead: 'Get it for just ',
-      was: '£116',
+      lead: '',
       now: '£110',
-      tail: ' when you spend £350 or more on Dynamic Office Solutions offer prices',
-      text: 'Get it for just £116 £110 when you spend £350 or more on Dynamic Office Solutions offer prices',
+      tail: ' each when you buy 4 or more',
+      mix: 'Or mix and match: spend £350 on Dynamic Office Solutions offers, counted at their offer prices.',
+      units: 4,
+      text: '£110 each when you buy 4 or more\nOr mix and match: spend £350 on Dynamic Office Solutions offers, counted at their offer prices.',
     })
 
     expect(orderSizeDeductionLineParts({
-      reducedPrice: 110, currentPrice: 116, supplier: DYNAMIC, threshold: 350, currencySymbol: currency, someOptionsOnly: true,
+      reducedPrice: 110, supplier: DYNAMIC, threshold: 350, currencySymbol: currency, someOptionsOnly: true,
     }).lead).toBe('Some options drop to ')
   })
 
-  it('strikes nothing through when there is no better price to show', () => {
-    // No current price given, or one that does not actually beat the reduced
-    // figure: a line through a number equal to the one beside it would be a
-    // claim about a saving that is not there.
-    expect(orderSizeDeductionLineParts({ reducedPrice: 110, supplier: DYNAMIC, threshold: 350, currencySymbol: currency }).was).toBeNull()
-    expect(orderSizeDeductionLineParts({ reducedPrice: 110, currentPrice: 110, supplier: DYNAMIC, threshold: 350, currencySymbol: currency }).was).toBeNull()
-    expect(orderSizeDeductionLineParts({ reducedPrice: 110, currentPrice: 90, supplier: DYNAMIC, threshold: 350, currencySymbol: currency }).was).toBeNull()
-    // Two figures that format identically are one price wearing two labels.
-    expect(orderSizeDeductionLineParts({ reducedPrice: 110, currentPrice: 110.001, supplier: DYNAMIC, threshold: 350, currencySymbol: currency }).was).toBeNull()
+  it('counts in stored terms, whatever the printed figures are', () => {
+    // A shop printing inc-VAT figures still counts at the till's terms.
+    const parts = orderSizeDeductionLineParts({
+      reducedPrice: 132, threshold: 420, storedReduced: 110, storedThreshold: 350, supplier: DYNAMIC, currencySymbol: currency,
+    })
+    expect(parts.units).toBe(4)
+    expect(parts.now).toBe('£132')
+    expect(parts.mix).toContain('£420')
+  })
+
+  it('falls back to the spend wording where no count applies', () => {
+    // One item clears it alone: "when you buy 1 or more" would be nonsense.
+    const one = orderSizeDeductionLineParts({ reducedPrice: 400, supplier: DYNAMIC, threshold: 350, currencySymbol: currency })
+    expect(one.units).toBeNull()
+    expect(one.mix).toBeNull()
+    expect(one.text).toBe('Get it for just £400 when you spend £350 or more on Dynamic Office Solutions offer prices')
+    // Nothing per item to count with.
+    expect(orderSizeDeductionLineParts({ reducedPrice: 0, supplier: DYNAMIC, threshold: 350, currencySymbol: currency }).units).toBeNull()
+  })
+
+  it('works out the count so the till can never find it one short', () => {
+    expect(unitsToReach(389, 111)).toBe(4)
+    expect(unitsToReach(333, 111)).toBe(3)
+    expect(unitsToReach(0, 111)).toBe(1)
+    // Penny rounding: 3 x 33.33 = 99.99, short of 100.
+    expect(unitsToReach(100, 33.33)).toBe(4)
+    expect(unitsToReach(350, 0)).toBeNull()
+    expect(unitsToReach(Number.NaN, 110)).toBeNull()
   })
 
   it('prints whole pounds bare and pence only where there are any', () => {
@@ -328,10 +351,10 @@ describe('the copy', () => {
 
   it('says it the four approved ways', () => {
     expect(orderSizeDeductionLine({ reducedPrice: 110, supplier: DYNAMIC, threshold: 350, currencySymbol: currency }))
-      .toBe('Get it for just £110 when you spend £350 or more on Dynamic Office Solutions offer prices')
+      .toBe('£110 each when you buy 4 or more\nOr mix and match: spend £350 on Dynamic Office Solutions offers, counted at their offer prices.')
 
     expect(orderSizeDeductionRangeLine({ reducedPrice: 110, supplier: DYNAMIC, threshold: 350, currencySymbol: currency }))
-      .toBe('Some options drop to £110 when you spend £350 or more on Dynamic Office Solutions offer prices')
+      .toBe('Some options drop to £110 each when you buy 4 or more\nOr mix and match: spend £350 on Dynamic Office Solutions offers, counted at their offer prices.')
 
     const short = orderSizeDeductionStates(
       [line({ unitPrice: 116, quantity: 4, lineSubtotal: 288, deduction: 6 })],
@@ -397,15 +420,20 @@ describe('the copy', () => {
       'shop-order-size-deduction:Dynamic Office Solutions',
       'shop-order-size-deduction:Furdeco',
     ])
-    expect(notes[1]!.text).toBe('Add £410 more of Furdeco offers and £10 comes off.')
+    // £90 an item once reduced, £410 short: five more.
+    expect(notes[1]!.text).toBe('Add 5 more and they all drop to £90.')
+    expect(notes[1]!.detail).toBe('6 for £540, £440 more than the one you\'ve got for £100.')
   })
 })
 
 describe('orderSizeDeductionNotes - supplier links', () => {
   const currency = '£'
+  // Two Dynamic offer lines and no names, so the spend-based sentence - the one
+  // that names the supplier - is what prints.
   const states = orderSizeDeductionStates(
     [
       line({ supplier: DYNAMIC, unitPrice: 116, quantity: 1, lineSubtotal: 116, deduction: 6 }),
+      line({ supplier: DYNAMIC, unitPrice: 80, quantity: 1, lineSubtotal: 80, deduction: 6 }),
       line({ supplier: 'Furdeco', unitPrice: 100, quantity: 1, lineSubtotal: 100, deduction: 10 }),
     ],
     [rule(), rule({ supplier: 'Furdeco', threshold: 500 })],
@@ -422,5 +450,95 @@ describe('orderSizeDeductionNotes - supplier links', () => {
 
   it('links nothing when no lookup is given', () => {
     expect(orderSizeDeductionNotes(states, currency).every((n) => n.link === null)).toBe(true)
+  })
+})
+
+describe('the whole-item nudge', () => {
+  const currency = '£'
+  // The case that started it: three £141 pedestals carrying £30 each, against
+  // £389 counted at offer prices. £423 in the basket, £333 at offer prices.
+  const pedestals = (quantity: number) =>
+    line({ unitPrice: 141, quantity, lineSubtotal: 141 * quantity, deduction: 30 })
+  const threshold = rule({ threshold: 389 })
+
+  it('says one more, and what four come to against three', () => {
+    const state = orderSizeDeductionStates([pedestals(3)], [threshold])[0]!
+    expect(state.qualified).toBe(false)
+    expect(state.nudge).toMatchObject({
+      lineIndex: 0, unitsNeeded: 1, lineQuantity: 3, carryingLines: 1,
+      shelfUnit: 141, offerUnit: 111, currentTotal: 423, newTotal: 444, extra: 21, newSaving: 120,
+    })
+    const note = orderSizeDeductionNudgeNote(state, currency)!
+    expect(note.text).toBe('Add 1 more and they all drop to £111.')
+    expect(note.amounts).toEqual(['£111'])
+    expect(note.detail).toBe("4 for £444, only £21 more than the 3 you've got for £423.")
+  })
+
+  it('drops "only" once the gap costs more than another item', () => {
+    const note = orderSizeDeductionNudgeNote(orderSizeDeductionStates([pedestals(2)], [threshold])[0]!, currency)!
+    expect(note.text).toBe('Add 2 more and they all drop to £111.')
+    expect(note.detail).toBe("4 for £444, £162 more than the 2 you've got for £282.")
+  })
+
+  it('says so when going up is cheaper than staying put', () => {
+    // £40 off a £100 item against £240: three at £300 today, four at £60 is £240.
+    const state = orderSizeDeductionStates(
+      [line({ unitPrice: 100, quantity: 3, lineSubtotal: 300, deduction: 40 })],
+      [rule({ threshold: 240 })],
+    )[0]!
+    expect(orderSizeDeductionNudgeNote(state, currency)!.detail).toBe("4 for £240, £60 less than the 3 you've got for £300.")
+  })
+
+  it('names the cheapest line to add to on a mixed basket', () => {
+    const states = orderSizeDeductionStates(
+      [pedestals(1), line({ unitPrice: 80, quantity: 1, lineSubtotal: 80, deduction: 10 })],
+      [threshold],
+    )
+    // £111 + £70 = £181 at offer prices, £208 short. Three chairs at £70 (£210)
+    // cost less than two pedestals at £111 (£222), so chairs it is.
+    const nudge = states[0]!.nudge!
+    expect(nudge.lineIndex).toBe(1)
+    expect(nudge.unitsNeeded).toBe(3)
+    const notes = orderSizeDeductionNotes(states, currency, undefined, (i) => (i === 0 ? 'Impulse Pedestal' : 'Office Chair'))
+    expect(notes[0]!.text).toBe('Add 3 more of Office Chair and £70 comes off your Dynamic Office Solutions offers.')
+    // £221 for both today; £391 with three more chairs. Up £170, more than a chair.
+    expect(notes[0]!.detail).toBe('Your basket goes up by £170.')
+  })
+
+  it('says "another" for one more of a named line, and when the basket goes down', () => {
+    // Pedestal x3 plus a chair: £333 + £70 = £403 at offer prices against £420.
+    const states = orderSizeDeductionStates(
+      [pedestals(3), line({ unitPrice: 80, quantity: 1, lineSubtotal: 80, deduction: 10 })],
+      [rule({ threshold: 420 })],
+    )
+    const notes = orderSizeDeductionNotes(states, currency, undefined, (i) => (i === 0 ? 'Impulse Pedestal' : 'Office Chair'))
+    // £17 short: one chair (£70) beats one pedestal (£111). £503 today, £473 after.
+    expect(notes[0]!.text).toBe('Add another Office Chair and £110 comes off your Dynamic Office Solutions offers.')
+    expect(notes[0]!.detail).toBe('Your basket goes down by £30.')
+  })
+
+  it('falls back to the spend sentence on a mixed basket with no names', () => {
+    const states = orderSizeDeductionStates(
+      [pedestals(1), line({ unitPrice: 80, quantity: 1, lineSubtotal: 80, deduction: 10 })],
+      [threshold],
+    )
+    const notes = orderSizeDeductionNotes(states, currency)
+    expect(notes[0]!.text).toBe('Add £208 more of Dynamic Office Solutions offers and £40 comes off.')
+    expect(notes[0]!.detail).toBeNull()
+  })
+
+  it('has nothing to nudge once over the line', () => {
+    const state = orderSizeDeductionStates([pedestals(4)], [threshold])[0]!
+    expect(state.qualified).toBe(true)
+    expect(state.nudge).toBeNull()
+  })
+
+  it('counts goods only, never a delivery charge inside the line', () => {
+    // £30 of delivery attributed out of a £171 line: the item is still £141.
+    const state = orderSizeDeductionStates(
+      [line({ unitPrice: 171, quantity: 1, lineSubtotal: 171, deduction: 30, charges: [{ label: 'Delivery', amount: 30 }] })],
+      [threshold],
+    )[0]!
+    expect(state.nudge).toMatchObject({ shelfUnit: 141, offerUnit: 111, unitsNeeded: 3 })
   })
 })

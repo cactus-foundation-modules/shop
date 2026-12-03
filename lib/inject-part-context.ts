@@ -16,6 +16,7 @@ const DETAIL_PART_TYPES = new Set([
   'ShopDetailSku',
   'ShopDetailPrice',
   'ShopDetailOrderSizeDeduction',
+  'ShopDetailOrderSizeQuantity',
   'ShopDetailBlurb',
   'ShopDetailPreorder',
   'ShopDetailAddToCart',

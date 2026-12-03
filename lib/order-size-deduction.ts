@@ -83,6 +83,60 @@ export type OrderSizeDeductionState = {
    *  every carrying line. The figure a qualified basket has saved, or the one a
    *  short basket stands to save if it reaches the threshold as it is. */
   saving: number
+  /**
+   * On a short basket, the cheapest way over the line in whole items: which of
+   * this supplier's offer lines to add more of, and how many. Null once
+   * qualified, and wherever no line can be priced per unit.
+   *
+   * It exists because "add £56 more" is true and misleading at once. The
+   * shortfall is counted at offer prices, so a shopper with three £141 items
+   * reads it, sees £423 in the basket, and cannot see why £389 was not enough.
+   * One more item - and what the basket comes to with it - is the sentence they
+   * can act on.
+   */
+  nudge: OrderSizeDeductionNudge | null
+}
+
+/** One whole-item route over a supplier's threshold. Goods only, stored terms. */
+export type OrderSizeDeductionNudge = {
+  /** Index into the lines the states were worked out from. */
+  lineIndex: number
+  /** How many more of that line clear the threshold. Always at least 1. */
+  unitsNeeded: number
+  /** That line's quantity now. */
+  lineQuantity: number
+  /** How many of this supplier's lines carry an amount. 1 means every offer
+   *  item in the basket is this one line, and the copy can say "they all". */
+  carryingLines: number
+  /** One of that line's items at today's price, goods only. */
+  shelfUnit: number
+  /** And once the amount is off. */
+  offerUnit: number
+  /** This supplier's offer lines as charged today, goods only. */
+  currentTotal: number
+  /** The same lines plus the added items, once everything is reduced. */
+  newTotal: number
+  /** newTotal less currentTotal. Can be zero or negative: adding an item can
+   *  leave the basket cheaper than it is now. */
+  extra: number
+  /** What comes off once the items are added - more than `saving`, because the
+   *  added items carry an amount too. */
+  newSaving: number
+}
+
+/**
+ * How many items at `offerUnit` it takes to reach `threshold`, or null when
+ * that is not a question with an answer (nothing per item to count with).
+ *
+ * Judged on the penny-rounded total, the same way the basket rounds a line,
+ * so the count can never be one short of what the checkout actually tests.
+ */
+export function unitsToReach(threshold: number, offerUnit: number): number | null {
+  if (!Number.isFinite(threshold) || threshold < 0) return null
+  if (!Number.isFinite(offerUnit) || offerUnit <= 0) return null
+  let units = Math.max(1, Math.ceil(round2(threshold) / offerUnit - 1e-9))
+  while (round2(units * offerUnit) < threshold) units++
+  return units
 }
 
 /** Round to the penny. Local rather than imported from lib/checkout so this file
@@ -159,9 +213,11 @@ export function orderSizeDeductionStates(
   }
   if (byName.size === 0) return []
 
-  // Goods and potential saving per supplier, in one pass over the basket.
-  const tally = new Map<string, { rule: OrderSizeDeductionRule; goods: number; saving: number }>()
-  for (const line of lines) {
+  // Goods and potential saving per supplier, in one pass over the basket, plus
+  // each offer line's per-item figures for the whole-item nudge.
+  type Carrying = { index: number; quantity: number; shelfUnit: number; offerUnit: number; per: number }
+  const tally = new Map<string, { rule: OrderSizeDeductionRule; goods: number; saving: number; carrying: Carrying[] }>()
+  for (const [index, line] of lines.entries()) {
     const name = line.supplier?.trim()
     if (!name) continue
     const rule = byName.get(name.toLowerCase())
@@ -172,27 +228,70 @@ export function orderSizeDeductionStates(
     if (per == null) continue
     let row = tally.get(rule.supplier)
     if (!row) {
-      row = { rule, goods: 0, saving: 0 }
+      row = { rule, goods: 0, saving: 0, carrying: [] }
       tally.set(rule.supplier, row)
     }
     // Per unit, not per line: five chairs at £6 is £30.
-    const off = per * Math.max(0, line.quantity)
-    row.goods += Math.max(0, goodsValue(line) - off)
+    const quantity = Math.max(0, line.quantity)
+    const off = per * quantity
+    const goods = goodsValue(line)
+    row.goods += Math.max(0, goods - off)
     row.saving += off
+    if (quantity > 0) {
+      const shelfUnit = round2(goods / quantity)
+      row.carrying.push({ index, quantity, shelfUnit, offerUnit: round2(Math.max(0, shelfUnit - per)), per })
+    }
   }
 
-  return [...tally.values()].map(({ rule, goods, saving }) => {
+  return [...tally.values()].map(({ rule, goods, saving, carrying }) => {
     const offerSubtotal = round2(goods)
     const qualified = offerSubtotal >= rule.threshold
+    const shortfall = qualified ? 0 : round2(rule.threshold - offerSubtotal)
     return {
       supplier: rule.supplier,
       qualified,
       offerSubtotal,
       threshold: rule.threshold,
-      shortfall: qualified ? 0 : round2(rule.threshold - offerSubtotal),
+      shortfall,
       saving: round2(saving),
+      nudge: qualified ? null : cheapestNudge(carrying, offerSubtotal, round2(saving), rule.threshold),
     }
   })
+}
+
+/**
+ * The line whose added items cost the shopper least, and what the basket comes
+ * to with them. Ties go to the earlier line, so the answer is stable as the
+ * basket is re-validated.
+ */
+function cheapestNudge(
+  carrying: ReadonlyArray<{ index: number; quantity: number; shelfUnit: number; offerUnit: number; per: number }>,
+  offerSubtotal: number,
+  saving: number,
+  threshold: number,
+): OrderSizeDeductionNudge | null {
+  let best: OrderSizeDeductionNudge | null = null
+  const currentTotal = round2(offerSubtotal + saving)
+  for (const line of carrying) {
+    const unitsNeeded = unitsToReach(round2(threshold - offerSubtotal), line.offerUnit)
+    if (unitsNeeded == null) continue
+    const newTotal = round2(offerSubtotal + unitsNeeded * line.offerUnit)
+    const extra = round2(newTotal - currentTotal)
+    if (best && extra >= best.extra) continue
+    best = {
+      lineIndex: line.index,
+      unitsNeeded,
+      lineQuantity: line.quantity,
+      carryingLines: carrying.length,
+      shelfUnit: line.shelfUnit,
+      offerUnit: line.offerUnit,
+      currentTotal,
+      newTotal,
+      extra,
+      newSaving: round2(saving + unitsNeeded * line.per),
+    }
+  }
+  return best
 }
 
 /** A line after the rule has run: what came off each unit, and what the line is
@@ -254,37 +353,41 @@ export function tidyMoney(amount: number, currencySymbol = '£'): string {
 }
 
 /**
- * The finished product-page line. Composed server-side - by the detail block as
+ * The finished product-page box. Composed server-side - by the detail block as
  * the page opens, and by the public route once the shopper picks a combination
  * - so the browser is handed wording rather than figures to assemble, and the
  * two paths can never word it differently.
  */
 export type OrderSizeDeductionLineView = {
   /**
-   * The whole sentence as plain text, exactly as it reads on screen. Kept
-   * alongside the parts below so anything that cannot render markup - a fallback
-   * path, a future surface, a test - has one string to print rather than
-   * reassembling the pieces and risking a different sentence.
+   * The whole box as plain text, both lines, exactly as it reads on screen.
+   * Kept alongside the parts below so anything that cannot render markup - a
+   * fallback path, a future surface, a test - has one string to print rather
+   * than reassembling the pieces and risking a different sentence.
    */
   text: string
-  /** "Get it for just " on a definite product, the range lead-in on a listing. */
+  /** "Some options drop to " on a listing; empty on a definite product, where
+   *  the figure opens the line; "Get it for just " where no count applies. */
   lead: string
-  /**
-   * What the shopper pays TODAY, struck through, when the deduction actually
-   * moves it. Null where there is nothing to strike, so a renderer never draws a
-   * line through a figure equal to the one beside it.
-   */
-  was: string | null
-  /** What they would pay once the basket clears the threshold. */
+  /** What one costs once the basket clears the threshold. */
   now: string
-  /** " when you spend £339 or more on Dynamic Office Solutions offer prices". */
+  /** " each when you buy 4 or more", or the spend wording where no count applies. */
   tail: string
   /**
-   * The figured half of the sentence on each side of tax, where the shopper's
-   * VAT switch is on (lib/tax-view-shared.ts) - every figure in it, the
-   * threshold included, moves together. Null or absent where the switch is off,
-   * and then `was`/`now`/`tail` above are the whole story. The lead-in carries no
-   * figure and is the same on both sides.
+   * The second line, always shown under the first where there is a count:
+   * "Or mix and match: spend £389 on Dynamic Office Solutions offers, counted at
+   * their offer prices." The count is only true of a basket of this one item;
+   * this is the rule as it actually stands. Null where there is no count, since
+   * the first line then states the rule itself.
+   */
+  mix: string | null
+  /**
+   * The figured parts on each side of tax, where the shopper's VAT switch is on
+   * (lib/tax-view-shared.ts) - every figure in them, the threshold included,
+   * moves together. Null or absent where the switch is off, and then the parts
+   * above are the whole story. The lead-in carries no figure and is the same on
+   * both sides; so is the count, which is worked out in stored terms (the terms
+   * the basket tests in) and cannot differ by side.
    */
   taxSides?: {
     defaultSide: TaxViewSide
@@ -292,12 +395,32 @@ export type OrderSizeDeductionLineView = {
     ex: OrderSizeDeductionFigures
   } | null
   /**
-   * The supplier named in `tail`, with their page, where the shop publishes
-   * one. Null or absent otherwise, and the name stays plain text. The name is
-   * found in the tail rather than the tail being split here, so every side of
-   * tax and every surface links the same words the same way.
+   * The supplier named in `mix` (or `tail`), with their page, where the shop
+   * publishes one. Null or absent otherwise, and the name stays plain text.
    */
   supplierLink?: SupplierLink | null
+  /**
+   * What the quantity totals block under Add to basket needs, on a DEFINITE
+   * product only - a listing whose combination is not yet chosen has no one
+   * price to multiply. Null wherever there is no count to sell.
+   */
+  quantity?: OrderSizeDeductionQuantity | null
+}
+
+/**
+ * The figures behind the live totals beside the stepper: "3 × £141 = £423",
+ * then "4 × £111 = £444, only £21 more". Numbers rather than wording, because
+ * the quantity is the shopper's and changes with every click; the arithmetic
+ * is one multiplication and the formatting is tidyMoney, the same as here.
+ */
+export type OrderSizeDeductionQuantity = {
+  /** How many of this item alone clear the threshold. Always at least 2. */
+  units: number
+  /** One today, and one once the basket qualifies, on the shop's display side. */
+  current: number
+  reduced: number
+  /** The same pair on each side of tax, where the VAT switch is on. */
+  taxSides?: { defaultSide: TaxViewSide; inc: { current: number; reduced: number }; ex: { current: number; reduced: number } } | null
 }
 
 /**
@@ -308,72 +431,74 @@ export type OrderSizeDeductionLineView = {
  */
 export type SupplierLink = { name: string; href: string }
 
-/** The part of the line that carries money, on one side of tax. */
-export type OrderSizeDeductionFigures = Pick<OrderSizeDeductionLineView, 'was' | 'now' | 'tail'>
+/** The parts of the box that carry money, on one side of tax. */
+export type OrderSizeDeductionFigures = Pick<OrderSizeDeductionLineView, 'now' | 'tail' | 'mix'>
 
 /**
- * The product page's line, in the parts a renderer needs to dress it:
+ * The product page's box, in the parts a renderer needs to dress it:
  *
- *   Get it for just  [£137]  £97  when you spend £339 or more on Dynamic Office Solutions offer prices
- *   \_ lead ______/  \_was_/  \now/  \_ tail ____________________________________________________/
+ *   £111  each when you buy 4 or more
+ *   \now/ \_ tail _________________/
+ *   Or mix and match: spend £389 on Dynamic Office Solutions offers, counted at their offer prices.
+ *   \_ mix ______________________________________________________________________________________/
  *
- * `was` is what the shopper pays TODAY and is struck through; `now` is what they
- * would pay once the basket clears the threshold. Showing both is the difference
- * between a price and an offer - one figure alone gave no sense that it was the
- * better of two, which is the same reason the lead-in exists.
+ * Why a count rather than the spend figure. The threshold is counted at offer
+ * prices (see orderSizeDeductionStates), so "spend £389" invited a shopper to
+ * put three £141 items in the basket, see £423, and wonder why nothing came
+ * off - three at £111 is £333. "Buy 4 or more" is a promise anybody can check
+ * against their basket without doing sums. The spend rule stays, on its own
+ * line underneath, because a mixed basket is answered by it and not by the
+ * count.
  *
- * `was` comes back null when there is nothing to strike (no current price given,
- * or the two figures are equal), so a renderer can never draw a line through a
- * number identical to the one beside it.
+ * The count comes from `storedReduced` and `storedThreshold` - stored terms,
+ * the ones the basket tests in - so a tax conversion can never round it one
+ * way on the page and the other at the till.
  *
- * The lead-in is deliberate. Opening on the figure alone ("£110 on ...") read as
- * a specification rather than an offer - a second price sitting under the price,
- * with no hint that it is a better one. Naming it as something the shopper can
- * go and get is the difference between stating a fact and making an offer.
+ * Where no count applies (nothing per item to count with, or one item clears it
+ * alone) the first line falls back to the spend wording and there is no second
+ * line.
  *
- * On a listing where only SOME combinations carry an amount the lead-in changes
- * instead of a qualifier trailing after the sentence. A muted "Selected options"
- * on the end was the first attempt and was rejected in review: it is doing the
- * work of "depending on the options you pick" and does not read that way. If a
- * trailing qualifier is ever wanted, the fallback is "Some options only" - never
- * "Selected options".
+ * On a listing where only SOME combinations carry an amount the lead-in says
+ * so, rather than a qualifier trailing after the sentence. A muted "Selected
+ * options" on the end was tried once and rejected in review.
  */
 export function orderSizeDeductionLineParts(params: {
   reducedPrice: number
   supplier: string
   threshold: number
-  /** What it costs today. Omitted, or equal to the reduced price, means nothing
-   *  to strike through. */
-  currentPrice?: number | null
+  /** The same two figures in stored terms, for the count. Omitted means the
+   *  display figures are the stored ones. */
+  storedReduced?: number
+  storedThreshold?: number
   currencySymbol?: string
   someOptionsOnly?: boolean
-}): { lead: string; was: string | null; now: string; tail: string; text: string } {
-  const { reducedPrice, supplier, threshold, currentPrice, currencySymbol, someOptionsOnly } = params
-  const lead = someOptionsOnly ? 'Some options drop to ' : 'Get it for just '
+}): { lead: string; now: string; tail: string; mix: string | null; units: number | null; text: string } {
+  const { reducedPrice, supplier, threshold, currencySymbol, someOptionsOnly } = params
   const now = tidyMoney(reducedPrice, currencySymbol)
-  const strike =
-    currentPrice != null && Number.isFinite(currentPrice) && currentPrice > reducedPrice
-      ? tidyMoney(currentPrice, currencySymbol)
-      : null
-  // Equal figures after formatting are the same price wearing two labels, and a
-  // line through one of them would say something untrue about the other.
-  const was = strike && strike !== now ? strike : null
-  // "Offer prices" is what tells the shopper the threshold is counted at the
-  // reduced figure, and only on the items that carry one - see the rule above.
-  const tail = ` when you spend ${tidyMoney(threshold, currencySymbol)} or more on ${supplier} offer prices`
-  return { lead, was, now, tail, text: `${lead}${was ? `${was} ` : ''}${now}${tail}` }
+  const spend = tidyMoney(threshold, currencySymbol)
+  const units = unitsToReach(params.storedThreshold ?? threshold, params.storedReduced ?? reducedPrice)
+  if (units == null || units < 2) {
+    // "Offer prices" is what tells the shopper the threshold is counted at the
+    // reduced figure, and only on the items that carry one.
+    const lead = someOptionsOnly ? 'Some options drop to ' : 'Get it for just '
+    const tail = ` when you spend ${spend} or more on ${supplier} offer prices`
+    return { lead, now, tail, mix: null, units: null, text: `${lead}${now}${tail}` }
+  }
+  const lead = someOptionsOnly ? 'Some options drop to ' : ''
+  const tail = ` each when you buy ${units} or more`
+  const mix = `Or mix and match: spend ${spend} on ${supplier} offers, counted at their offer prices.`
+  return { lead, now, tail, mix, units, text: `${lead}${now}${tail}\n${mix}` }
 }
 
 /**
- * The same sentence as one plain string, for anywhere that cannot draw the
- * strike-through. Built from the parts above rather than beside them, so the two
- * can never word it differently.
+ * The same box as one plain string, for anywhere that cannot dress the parts.
+ * Built from the parts above rather than beside them, so the two can never word
+ * it differently.
  */
 export function orderSizeDeductionLine(params: {
   reducedPrice: number
   supplier: string
   threshold: number
-  currentPrice?: number | null
   currencySymbol?: string
 }): string {
   return orderSizeDeductionLineParts(params).text
@@ -384,7 +509,6 @@ export function orderSizeDeductionRangeLine(params: {
   reducedPrice: number
   supplier: string
   threshold: number
-  currentPrice?: number | null
   currencySymbol?: string
 }): string {
   return orderSizeDeductionLineParts({ ...params, someOptionsOnly: true }).text
@@ -413,7 +537,78 @@ export function orderSizeDeductionQualifiedNote(state: OrderSizeDeductionState, 
 }
 
 /**
+ * The whole-item version of the shortfall note, where one can be worked out.
+ *
+ * Where every offer item in the basket is one line:
+ *
+ *   "Add 1 more and they all drop to £111."
+ *   "4 for £444, only £21 more than the 3 you've got for £423."
+ *
+ * Where there are several, the line to add to is named, and the second line
+ * says what it does to the bill rather than restating each line's price:
+ *
+ *   "Add another Impulse Pedestal and £150 comes off your Dynamic Office Solutions offers."
+ *   "Add 3 more of Office Chair and £70 comes off your Dynamic Office Solutions offers."
+ *   "Your basket goes up by only £21."
+ *
+ * "Only" appears when the difference costs less than one more item at today's
+ * price - the point at which it is genuinely a bargain and not a sales pitch.
+ * The difference can be nothing or less than nothing (adding an item can leave
+ * the basket cheaper than it is now), and the wording says so.
+ *
+ * Null when there is no nudge, or several lines and no name for the one to add
+ * to - the caller then prints the spend-based note instead.
+ */
+export function orderSizeDeductionNudgeNote(
+  state: OrderSizeDeductionState,
+  currencySymbol = '£',
+  lineName?: string | null,
+): { text: string; amounts: string[]; detail: string } | null {
+  const nudge = state.nudge
+  if (!nudge) return null
+  const money = (n: number) => tidyMoney(n, currencySymbol)
+  const k = nudge.unitsNeeded
+  const diff = Math.abs(nudge.extra)
+  if (nudge.carryingLines === 1) {
+    const offer = money(nudge.offerUnit)
+    const have = nudge.lineQuantity === 1 ? 'the one' : `the ${nudge.lineQuantity}`
+    const comparison = nudge.extra > 0
+      ? `${nudge.extra < nudge.shelfUnit ? 'only ' : ''}${money(diff)} more than`
+      : nudge.extra < 0 ? `${money(diff)} less than` : 'the same as'
+    return {
+      text: `Add ${k} more and they all drop to ${offer}.`,
+      amounts: [offer],
+      detail: `${nudge.lineQuantity + k} for ${money(nudge.newTotal)}, ${comparison} ${have} you've got for ${money(nudge.currentTotal)}.`,
+    }
+  }
+  const name = lineName?.trim()
+  if (!name) return null
+  const saving = money(nudge.newSaving)
+  const detail = nudge.extra > 0
+    ? `Your basket goes up by ${nudge.extra < nudge.shelfUnit ? 'only ' : ''}${money(diff)}.`
+    : nudge.extra < 0 ? `Your basket goes down by ${money(diff)}.` : 'Your basket stays the same.'
+  return {
+    // Product names do not pluralise, so several of one are "of" it.
+    text: `${k === 1 ? `Add another ${name}` : `Add ${k} more of ${name}`} and ${saving} comes off your ${state.supplier} offers.`,
+    amounts: [saving],
+    detail,
+  }
+}
+
+/** One basket note, ready to draw. `detail` is the quieter second line. */
+export type OrderSizeDeductionNote = {
+  id: string
+  text: string
+  amounts: string[]
+  detail: string | null
+  link: SupplierLink | null
+}
+
+/**
  * Every note the basket should print, in supplier order.
+ *
+ * A short basket gets the whole-item nudge where one can be worked out, and
+ * the spend-based sentence otherwise.
  *
  * Silent in four cases, all of which are "there is nothing to say" rather than
  * "something went wrong": no supplier rule at all; nothing in the basket
@@ -428,23 +623,38 @@ export function orderSizeDeductionNotes(
   /** Where a supplier's page lives, or null where it has none published. The
    *  basket links the name in the sentence to it. Omitted means no links. */
   supplierHref?: (supplier: string) => string | null,
-): Array<{ id: string; text: string; amounts: string[]; link: SupplierLink | null }> {
+  /** The shopper-facing name of the line at this index in the basket the
+   *  states were worked out from. Omitted means no names, and a basket with
+   *  several offer lines falls back to the spend-based sentence. */
+  lineName?: (lineIndex: number) => string | null,
+): OrderSizeDeductionNote[] {
   return states
     .filter((s) => s.saving > 0)
-    .map((s) => ({
-      id: `shop-order-size-deduction:${s.supplier}`,
-      text: s.qualified
-        ? orderSizeDeductionQualifiedNote(s, currencySymbol)
-        : orderSizeDeductionShortfallNote(s, currencySymbol),
-      // The money inside the sentence, formatted exactly as it appears there, so
-      // the basket can set the figures apart without going looking for them.
-      // Same arrangement as the product page's parts: the composer knows the
-      // answer, so it says it rather than leaving a regular expression to guess.
-      amounts: s.qualified
-        ? [tidyMoney(s.saving, currencySymbol), tidyMoney(s.threshold, currencySymbol)]
-        : [tidyMoney(s.shortfall, currencySymbol), tidyMoney(s.saving, currencySymbol)],
-      link: supplierLinkFor(s.supplier, supplierHref),
-    }))
+    .map((s) => {
+      const id = `shop-order-size-deduction:${s.supplier}`
+      const link = supplierLinkFor(s.supplier, supplierHref)
+      if (s.qualified) {
+        return {
+          id,
+          text: orderSizeDeductionQualifiedNote(s, currencySymbol),
+          // The money inside the sentence, formatted exactly as it appears
+          // there, so the basket can set the figures apart without going
+          // looking for them.
+          amounts: [tidyMoney(s.saving, currencySymbol), tidyMoney(s.threshold, currencySymbol)],
+          detail: null,
+          link,
+        }
+      }
+      const nudge = orderSizeDeductionNudgeNote(s, currencySymbol, s.nudge ? lineName?.(s.nudge.lineIndex) : null)
+      if (nudge) return { id, text: nudge.text, amounts: nudge.amounts, detail: nudge.detail, link }
+      return {
+        id,
+        text: orderSizeDeductionShortfallNote(s, currencySymbol),
+        amounts: [tidyMoney(s.shortfall, currencySymbol), tidyMoney(s.saving, currencySymbol)],
+        detail: null,
+        link,
+      }
+    })
 }
 
 function supplierLinkFor(name: string, supplierHref?: (supplier: string) => string | null): SupplierLink | null {

@@ -35,6 +35,10 @@ export const CART_DEDUCTION_NOTE_CSS = `
    dressed exactly as .spd-osd-supplier on the product page. */
 .scd-supplier{color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px}
 .scd-supplier:hover{color:var(--color-primary)}
+/* The quieter second line under a whole-item nudge: "4 for £444, only £21
+   more than the 3 you've got for £423." Muted on the same neutral ground,
+   which clears AA in both themes. */
+.scd-detail{display:block;margin-top:2px;font-size:13px;color:var(--color-text-muted)}
 `
 
 // Where the figures sit in the sentence, so they can be set apart without this
@@ -56,7 +60,7 @@ function emphasise(text: string, amounts: readonly string[]): Array<string | { a
   return out
 }
 
-export type CartDeductionNote = { id: string; text: string; amounts?: string[]; link?: SupplierLink | null }
+export type CartDeductionNote = { id: string; text: string; amounts?: string[]; detail?: string | null; link?: SupplierLink | null }
 
 export function CartDeductionNotes({ notes }: { notes: readonly CartDeductionNote[] }) {
   if (notes.length === 0) return null
@@ -77,6 +81,7 @@ export function CartDeductionNotes({ notes }: { notes: readonly CartDeductionNot
                   ? (i === holder ? <SupplierLinkText key={i} text={part} link={link} className="scd-supplier" /> : part)
                   : <strong className="scd-amount" key={i}>{part.amount}</strong>,
               )}
+              {note.detail && <span className="scd-detail">{note.detail}</span>}
             </p>
           )
         })}

@@ -547,6 +547,9 @@ export function shopProductDetailStarters() {
             block('ShopDetailBlurb', 'pdp-blurb'),
             block('ShopDetailPreorder', 'pdp-preorder'),
             block('ShopDetailAddToCart', 'pdp-add', { showStepper: 'yes' }),
+            // Live totals for the stepper's figure. Silent unless the line
+            // under the price has a count to sell.
+            block('ShopDetailOrderSizeQuantity', 'pdp-osq'),
             block('ShopDetailReassure', 'pdp-reassure', { reassure1: 'Free delivery over £50', reassure2: '30-day returns', reassure3: '2-year guarantee' }),
           ],
         },
@@ -569,6 +572,7 @@ export function shopProductDetailStarters() {
               block('ShopDetailBlurb', 'blurb-1'),
               block('ShopDetailPreorder', 'preorder-1'),
               block('ShopDetailAddToCart', 'add-1', { showStepper: 'yes' }),
+              block('ShopDetailOrderSizeQuantity', 'osq-1'),
               block('ShopDetailReassure', 'reassure-1', { reassure1: 'Free delivery over £50', reassure2: '30-day returns', reassure3: '2-year guarantee' }),
             ],
           }),

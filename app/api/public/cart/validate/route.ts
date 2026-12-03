@@ -189,7 +189,18 @@ export async function POST(request: NextRequest) {
   const supplierLinks = noteStates.length > 0
     ? await supplierPageLinks(config, noteStates.map((s) => s.supplier))
     : new Map<string, string>()
-  const deductionNotes = orderSizeDeductionNotes(noteStates, config.currencySymbol, (name) => supplierLinks.get(name) ?? null)
+  // A basket with several offer lines from one supplier names the line to add
+  // to, by the same name the basket prints for it. The states were worked out
+  // from `resolved` in its own order, so the index lands on the right line.
+  const deductionNotes = orderSizeDeductionNotes(
+    noteStates,
+    config.currencySymbol,
+    (name) => supplierLinks.get(name) ?? null,
+    (index) => {
+      const line = resolved[index]
+      return line ? (line.identity?.name ?? line.displayTitle?.name ?? line.product.name) : null
+    },
+  )
 
   return NextResponse.json({ lines, notes: providerNotes, deductionNotes })
 }

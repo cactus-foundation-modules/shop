@@ -1,6 +1,6 @@
 {
   "name": "shop",
-  "version": "0.1.567",
+  "version": "0.1.568",
   "tablePrefix": "shp_",
   "notificationKinds": [
     {"id": "new-order", "label": "New orders", "description": "An order has been placed or is awaiting payment.", "dedupePrefix": "shop:order:"},
@@ -511,6 +511,15 @@
       "import": "./components/puck/parts/detail-parts",
       "component": "shopDetailOrderSizeDeductionPuckComponent",
       "rscComponent": "shopDetailOrderSizeDeductionPuckRscComponent",
+      "layoutTypes": [
+        "shopProductDetail"
+      ]
+    },
+    {
+      "type": "ShopDetailOrderSizeQuantity",
+      "import": "./components/puck/parts/detail-parts",
+      "component": "shopDetailOrderSizeQuantityPuckComponent",
+      "rscComponent": "shopDetailOrderSizeQuantityPuckRscComponent",
       "layoutTypes": [
         "shopProductDetail"
       ]
