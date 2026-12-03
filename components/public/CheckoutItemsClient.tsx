@@ -40,10 +40,10 @@ const SAMPLE_LINES: ValidatedLine[] = [
     productId: 'sample-1', lineId: 'sample-1', name: 'Walnut Desk', slug: '#', quantity: 1,
     unitPrice: 349, lineSubtotal: 349, available: true, availabilityReason: null, imageUrl: null,
     lineMeta: {
-      fields: [{ label: 'Delivery', value: 'Express Delivery, estimated by Mon 11 Aug' }],
+      fields: [{ label: 'Delivery', value: 'Express Delivery - by Mon 11 Aug' }],
       batch: {
-        id: '2026-08-11', sort: '2026-08-11', heading: 'Estimated by Mon 11 Aug',
-        uniformHeading: 'Express Delivery, estimated by Mon 11 Aug', detail: 'Express Delivery', fieldLabel: 'Delivery',
+        id: '2026-08-11', sort: '2026-08-11', heading: 'Arrives by Mon 11 Aug',
+        uniformHeading: 'Express Delivery - by Mon 11 Aug', detail: 'Express Delivery', fieldLabel: 'Delivery',
       },
     },
     displayTitle: null,
@@ -52,10 +52,10 @@ const SAMPLE_LINES: ValidatedLine[] = [
     productId: 'sample-2', lineId: 'sample-2', name: 'Operator Chair', slug: '#', quantity: 2,
     unitPrice: 129, lineSubtotal: 258, available: true, availabilityReason: null, imageUrl: null,
     lineMeta: {
-      fields: [{ label: 'Delivery', value: 'Standard Delivery, estimated by Thu 14 Aug' }],
+      fields: [{ label: 'Delivery', value: 'Standard Delivery - by Thu 14 Aug' }],
       batch: {
-        id: '2026-08-14', sort: '2026-08-14', heading: 'Estimated by Thu 14 Aug',
-        uniformHeading: 'Standard Delivery, estimated by Thu 14 Aug', detail: 'Standard Delivery', fieldLabel: 'Delivery',
+        id: '2026-08-14', sort: '2026-08-14', heading: 'Arrives by Thu 14 Aug',
+        uniformHeading: 'Standard Delivery - by Thu 14 Aug', detail: 'Standard Delivery', fieldLabel: 'Delivery',
       },
     },
     displayTitle: { name: 'Operator Chair', secondary: 'Black Fabric · Fixed Arms' },
@@ -151,7 +151,7 @@ export function CheckoutItemsClient({ preview = false, sticky = 'off', stickyOff
   const [lines, setLines] = useState<ValidatedLine[] | null>(null)
   // Seeded in the editor so an author can see the note they are styling - the
   // sample basket never reaches a validate, so no module contributes one.
-  const [notes, setNotes] = useState<Note[]>(preview ? [{ id: 'sample', text: 'Estimated by Tue 12 Aug for everything' }] : [])
+  const [notes, setNotes] = useState<Note[]>(preview ? [{ id: 'sample', text: 'Everything gets to you by Tue 12 Aug' }] : [])
   // Shop's own order-size line, kept apart from the author-dressed notes above.
   const [deductionNotes, setDeductionNotes] = useState<CartDeductionNote[]>(
     preview ? [{ id: 'sample', text: 'Add £113 more from Dynamic Office Solutions and save £30.', amounts: ['£113', '£30'], link: { name: 'Dynamic Office Solutions', href: '/shop/suppliers' } }] : [],
