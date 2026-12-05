@@ -25,11 +25,19 @@
 // line's `line_meta.data` by top-level key on the same principle. Shop never
 // reads a key of it; it exists so that a module which re-dates a line can keep
 // the new date where it can find it again, rather than only in a sentence.
+//
+// And it may hand back a replacement `batch` (LineMetaBatch), because a line that
+// is re-dated is usually also re-bucketed: the batch's heading states the same
+// promise as the field, and on every surface that groups an order by batch the
+// field is hidden under it. A restatement that moved the field and left the batch
+// would print the old date over a line that now says the new one. Shop does not
+// build the replacement - the wording is the provider's, as it always was - it
+// only swaps it in whole, or takes it away when handed null.
 import { prisma } from '@/lib/db/prisma'
 import { gatherCartExtensionPoint } from '@/modules/shop/lib/line-meta'
 import { getOrderById, getOrderItems } from '@/modules/shop/lib/db/orders'
 import { orderItemIdentity, type ResolvedCartLine } from '@/modules/shop/lib/checkout'
-import type { LineMeta, LineMetaField, ShpAddress, ShpOrder, ShpOrderItem } from '@/modules/shop/lib/types'
+import type { LineMeta, LineMetaBatch, LineMetaField, ShpAddress, ShpOrder, ShpOrderItem } from '@/modules/shop/lib/types'
 
 export type OrderPaymentStateInput = {
   order: ShpOrder
@@ -57,6 +65,12 @@ export type OrderPaymentStateResult = {
     // Keys of this line's `line_meta.data` to replace, each under the module's
     // own namespaced key. A key not mentioned is left alone.
     data?: Record<string, unknown>
+    // The line's display bucket as the restated promise now stands, replacing
+    // the stored one whole. Null takes the line out of every bucket; absent
+    // leaves the stored batch exactly as it was (a provider written before this
+    // existed, or one restating something that is not what the line is
+    // bucketed by).
+    batch?: LineMetaBatch | null
   }>
   // One sentence for the checkout's payment step, shown once the shopper has
   // picked this order's payment method. Plain text - shop only ever prints it.
@@ -72,7 +86,14 @@ const POINT = 'shop.order-payment-state'
 // Merge one provider's restatement into a line's stored meta. Label is the
 // identity for a field and the top-level key is the identity for data: a module
 // restates its own and nothing else moves.
-function mergeRestatement(existing: LineMeta | null, replacements: LineMetaField[], data: Record<string, unknown> | undefined): LineMeta {
+// A batch handed back replaces the stored one whole - it is one promise, and
+// half of an old heading kept beside half of a new one is no promise at all.
+function mergeRestatement(
+  existing: LineMeta | null,
+  replacements: LineMetaField[],
+  data: Record<string, unknown> | undefined,
+  batch: LineMetaBatch | null | undefined,
+): LineMeta {
   const fields = [...(existing?.fields ?? [])]
   for (const field of replacements) {
     const at = fields.findIndex((f) => f.label === field.label)
@@ -81,6 +102,7 @@ function mergeRestatement(existing: LineMeta | null, replacements: LineMetaField
   }
   const merged: LineMeta = { ...(existing ?? {}), fields }
   if (data && Object.keys(data).length > 0) merged.data = { ...(existing?.data ?? {}), ...data }
+  if (batch !== undefined) merged.batch = batch
   return merged
 }
 
@@ -92,6 +114,12 @@ function sameFields(a: LineMetaField[], b: LineMetaField[]): boolean {
 // round trip is exactly what they will be once stored anyway.
 function sameData(a: Record<string, unknown> | undefined, b: Record<string, unknown> | undefined): boolean {
   return JSON.stringify(a ?? {}) === JSON.stringify(b ?? {})
+}
+
+// The same JSON comparison for the batch, with absent and null read as one: a
+// line with no bucket has no bucket however it came to have none.
+function sameBatch(a: LineMetaBatch | null | undefined, b: LineMetaBatch | null | undefined): boolean {
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 }
 
 /**
@@ -135,8 +163,9 @@ export async function applyOrderPaymentState(orderId: string): Promise<string[]>
     for (const restatement of result.items ?? []) {
       const item = items.find((i) => i.id === restatement.itemId)
       const hasData = restatement.data !== undefined && Object.keys(restatement.data).length > 0
-      if (!item || (restatement.fields.length === 0 && !hasData)) continue
-      pending.set(item.id, mergeRestatement(pending.get(item.id) ?? item.lineMeta, restatement.fields, restatement.data))
+      const hasBatch = restatement.batch !== undefined
+      if (!item || (restatement.fields.length === 0 && !hasData && !hasBatch)) continue
+      pending.set(item.id, mergeRestatement(pending.get(item.id) ?? item.lineMeta, restatement.fields, restatement.data, restatement.batch))
     }
   }
 
@@ -144,7 +173,7 @@ export async function applyOrderPaymentState(orderId: string): Promise<string[]>
     const before = items.find((i) => i.id === itemId)?.lineMeta ?? null
     // Nothing to write when the wording is already what it should be - this runs
     // on every order creation, and most of them change nothing.
-    if (before && sameFields(before.fields, lineMeta.fields) && sameData(before.data, lineMeta.data)) continue
+    if (before && sameFields(before.fields, lineMeta.fields) && sameData(before.data, lineMeta.data) && sameBatch(before.batch, lineMeta.batch)) continue
     await prisma.$executeRaw`
       UPDATE "shp_order_items" SET "line_meta" = ${JSON.stringify(lineMeta)}::jsonb WHERE "id" = ${itemId}
     `

@@ -132,6 +132,7 @@ export async function notifyOrderCustomer(
   const trackingUrl = orderTrackingUrl(order.orderNumber, config)
   const withTracking = {
     ...orderUrlVars(trackingUrl, config),
+    ...(await estimatedDateVars(order.id)),
     ...vars,
   }
 
@@ -156,6 +157,32 @@ export async function notifyOrderCustomer(
   await sendOrderText(trigger, order, channels, config, withTracking)
 
   if (emailFailure) throw emailFailure.error
+}
+
+/**
+ * `hasEstimatedDates` - 'true' when any line on the order was sold with a date
+ * its delivery service calls an estimate (LineMetaBatch.estimated). Added to
+ * every order email for the same reason the order link is: a flag nothing fills
+ * quietly switches its line off. An email can then say "your date is an
+ * estimate" instead of promising a "by" date that may slip.
+ *
+ * Best-effort: a failed read says 'false', which is the wording every order had
+ * before this existed.
+ */
+export async function estimatedDateVars(orderId: string): Promise<Record<string, string>> {
+  try {
+    const rows = await prisma.$queryRaw<{ estimated: boolean }[]>`
+      SELECT EXISTS (
+        SELECT 1 FROM "shp_order_items"
+        WHERE "order_id" = ${orderId}
+          AND ("line_meta" -> 'batch' ->> 'estimated') = 'true'
+      ) AS "estimated"
+    `
+    return { hasEstimatedDates: rows[0]?.estimated ? 'true' : 'false' }
+  } catch (err) {
+    console.error(`[shop] could not read estimated dates for order ${orderId}`, err)
+    return { hasEstimatedDates: 'false' }
+  }
 }
 
 async function sendOrderText(

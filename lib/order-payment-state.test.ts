@@ -78,4 +78,91 @@ describe('applyOrderPaymentState', () => {
 
     expect(executeRaw).not.toHaveBeenCalled()
   })
+
+  describe('batch', () => {
+    const OLD_BATCH = {
+      id: '2026-11-13', sort: '2026-11-13', heading: 'Arrives by Friday 13th of November',
+      uniformHeading: 'Installation - by Friday 13th of November', detail: 'Installation', fieldLabel: 'Delivery',
+      estimated: true,
+    }
+    const NEW_BATCH = {
+      id: '2026-11-17', sort: '2026-11-17', heading: 'Arrives by Tuesday 17th of November',
+      uniformHeading: 'Installation - by Tuesday 17th of November', detail: 'Installation', fieldLabel: 'Delivery',
+      estimated: true,
+    }
+
+    it('replaces the stored batch whole when a provider hands one back', async () => {
+      vi.mocked(getOrderItems).mockResolvedValue([item({
+        fields: [{ label: 'Delivery', value: 'Installation - by Friday 13th of November' }],
+        batch: OLD_BATCH,
+      })])
+      vi.mocked(gatherCartExtensionPoint).mockResolvedValue([() => ({ items: [{
+        itemId: 'i1',
+        fields: [{ label: 'Delivery', value: 'Installation - by Tuesday 17th of November' }],
+        batch: NEW_BATCH,
+      }] })])
+
+      await applyOrderPaymentState('o1')
+
+      expect(executeRaw).toHaveBeenCalledTimes(1)
+      expect(written(0).batch).toEqual(NEW_BATCH)
+      expect(written(0).fields).toEqual([{ label: 'Delivery', value: 'Installation - by Tuesday 17th of November' }])
+    })
+
+    it('leaves the stored batch alone when the provider says nothing about it', async () => {
+      vi.mocked(getOrderItems).mockResolvedValue([item({
+        fields: [{ label: 'Delivery', value: 'old' }],
+        batch: OLD_BATCH,
+      })])
+      vi.mocked(gatherCartExtensionPoint).mockResolvedValue([() => ({ items: [{
+        itemId: 'i1',
+        fields: [{ label: 'Delivery', value: 'new' }],
+      }] })])
+
+      await applyOrderPaymentState('o1')
+
+      expect(written(0).batch).toEqual(OLD_BATCH)
+    })
+
+    it('takes the line out of its bucket when handed null', async () => {
+      vi.mocked(getOrderItems).mockResolvedValue([item({ fields: [{ label: 'Delivery', value: 'x' }], batch: OLD_BATCH })])
+      vi.mocked(gatherCartExtensionPoint).mockResolvedValue([() => ({ items: [{ itemId: 'i1', fields: [], batch: null }] })])
+
+      await applyOrderPaymentState('o1')
+
+      expect(executeRaw).toHaveBeenCalledTimes(1)
+      expect(written(0).batch).toBeNull()
+      expect(written(0).fields).toEqual([{ label: 'Delivery', value: 'x' }])
+    })
+
+    it('writes a stale batch even where the field already says the new date', async () => {
+      vi.mocked(getOrderItems).mockResolvedValue([item({
+        fields: [{ label: 'Delivery', value: 'Installation - by Tuesday 17th of November' }],
+        batch: OLD_BATCH,
+      })])
+      vi.mocked(gatherCartExtensionPoint).mockResolvedValue([() => ({ items: [{
+        itemId: 'i1',
+        fields: [{ label: 'Delivery', value: 'Installation - by Tuesday 17th of November' }],
+        batch: NEW_BATCH,
+      }] })])
+
+      await applyOrderPaymentState('o1')
+
+      expect(executeRaw).toHaveBeenCalledTimes(1)
+      expect(written(0).batch).toEqual(NEW_BATCH)
+    })
+
+    it('writes nothing when the batch handed back is the one already stored', async () => {
+      vi.mocked(getOrderItems).mockResolvedValue([item({ fields: [{ label: 'Delivery', value: 'x' }], batch: NEW_BATCH })])
+      vi.mocked(gatherCartExtensionPoint).mockResolvedValue([() => ({ items: [{
+        itemId: 'i1',
+        fields: [{ label: 'Delivery', value: 'x' }],
+        batch: { ...NEW_BATCH },
+      }] })])
+
+      await applyOrderPaymentState('o1')
+
+      expect(executeRaw).not.toHaveBeenCalled()
+    })
+  })
 })

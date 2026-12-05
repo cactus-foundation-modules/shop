@@ -54,6 +54,11 @@ export type LineMetaBatch = {
   uniformHeading?: string
   detail?: string
   fieldLabel?: string
+  // The date this bucket states is a forecast, not a promise (a delivery
+  // service that depends on somebody else's lorry). The one thing shop reads
+  // inside a batch: the order emails get `hasEstimatedDates` from it, so their
+  // wording can stop calling an estimate a "by" date. Absent means a plain date.
+  estimated?: boolean
 }
 
 // A named slice of a line's price that is a separate CHARGE rather than part of
