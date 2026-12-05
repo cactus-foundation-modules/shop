@@ -1,6 +1,7 @@
 import { getShopConfigCached } from '@/modules/shop/lib/config'
 import { claimCourierDay, claimMovedWindowNotification, claimSlotNotification, getOrderDispatchSummary, getShipmentsForOrder, recordToldWindow } from '@/modules/shop/lib/db/shipments'
-import { getOrderById } from '@/modules/shop/lib/db/orders'
+import { getOrderById, getOrderItems } from '@/modules/shop/lib/db/orders'
+import { resolveOrderLineDueDates } from '@/modules/shop/lib/order-line-due-date'
 import { notifyOrderCustomer } from '@/modules/shop/lib/order-notify'
 import { parcelCountVars } from '@/modules/shop/lib/consignment-parcels'
 import { orderTrackingUrl } from '@/modules/shop/lib/order-tracking'
@@ -138,6 +139,38 @@ export async function sendDeliverySlotEmail(params: {
 }
 
 /**
+ * Whether the courier's new day is still inside what the customer was promised
+ * for the parcel: on or before the EARLIEST known due date among its items, so
+ * no item in it is late. No due date known means false, so "not delayed" is
+ * never said without proof. Days are
+ * 'YYYY-MM-DD', so the text comparison is the calendar one.
+ */
+export function isOnTimeNewDay(newDay: string | null | undefined, dueDates: ReadonlyArray<string | null | undefined>): boolean {
+  if (!newDay) return false
+  const known = dueDates.filter((d): d is string => !!d)
+  if (known.length === 0) return false
+  const earliest = known.reduce((a, b) => (b < a ? b : a))
+  return newDay <= earliest
+}
+
+// Best-effort: a failure here must never stop the email, and unknown is false.
+async function newDayIsOnTime(order: ShpOrder, shipment: ShpShipmentWithItems): Promise<boolean> {
+  try {
+    const itemIds = new Set(shipment.items.map((i) => i.orderItemId))
+    if (itemIds.size === 0) return false
+    const lines = (await getOrderItems(order.id))
+      .filter((i) => itemIds.has(i.id))
+      .map((i) => ({ itemId: i.id, orderId: order.id, lineMeta: i.lineMeta ?? null, paid: order.paidAt != null }))
+    if (lines.length === 0) return false
+    const due = await resolveOrderLineDueDates(lines)
+    return isOnTimeNewDay(shipment.deliveryDate, lines.map((l) => due.get(l.itemId)))
+  } catch (error) {
+    console.error('[delivery-slot-email] could not work out whether the new delivery day is on time', error)
+    return false
+  }
+}
+
+/**
  * "Your delivery is booked in for Tuesday" - the day, before the courier has
  * given a window for it.
  *
@@ -179,7 +212,8 @@ export async function sendDeliveryDayEmail(params: {
   const vars = { ...await parcelEmailVars(order, shipment), deliveryDay, deliveryDayWhen }
 
   if (previousDeliveryDay) {
-    await notifyOrderCustomer('DELIVERY_DAY_CHANGED', order, { ...vars, previousDeliveryDay }, { shipmentId: shipment.id })
+    const hasOnTimeNewDay = (await newDayIsOnTime(order, shipment)) ? 'true' : 'false'
+    await notifyOrderCustomer('DELIVERY_DAY_CHANGED', order, { ...vars, previousDeliveryDay, hasOnTimeNewDay }, { shipmentId: shipment.id })
     return
   }
   await notifyOrderCustomer('DELIVERY_DAY_BOOKED', order, vars, { shipmentId: shipment.id })
