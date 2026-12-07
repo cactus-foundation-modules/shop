@@ -43,6 +43,7 @@ import { useCurrencySymbol } from '@/modules/shop/components/admin/use-currency-
 import { useAlert, useConfirm, usePrompt } from '@/modules/shop/components/admin/dialogs'
 import { safeTrackingUrl } from '@/modules/shop/lib/tracking-url'
 import { dpdShortCodeFromUrl } from '@/modules/shop/lib/tracking/dpd'
+import { dpdBoxTrackingHref } from '@/modules/shop/lib/tracking/dpd-follow-link'
 import { splitOrderLine } from '@/modules/shop/lib/order-line-charges'
 
 type LineMetaField = { label: string; value: string; href?: string }
@@ -1679,9 +1680,15 @@ export function OrderDetailScreen({ orderId, children, panels }: {
                                 {shipment.consignmentNumber ? ` · ref ${shipment.consignmentNumber}` : ''}
                               </span>
                               <ol style={{ margin: '0.25rem 0 0', paddingLeft: '1.25rem', display: 'grid', gap: '0.125rem' }}>
-                                {shipment.consignmentParcels.map((box) => (
+                                {shipment.consignmentParcels.map((box) => {
+                                  const boxHref = dpdBoxTrackingHref(box)
+                                  return (
                                   <li key={box.code}>
-                                    {box.number}
+                                    {boxHref ? (
+                                      <a href={boxHref} target="_blank" rel="noopener noreferrer" className="sox-mono">{box.number}</a>
+                                    ) : (
+                                      <span className="sox-mono">{box.number}</span>
+                                    )}
                                     {' · '}
                                     {box.delivered
                                       ? `Delivered${box.deliveredAt ? ` ${formatDateTime(box.deliveredAt)}` : ''}${box.receivedBy ? ` to ${box.receivedBy}` : ''}`
@@ -1698,7 +1705,8 @@ export function OrderDetailScreen({ orderId, children, panels }: {
                                       </>
                                     )}
                                   </li>
-                                ))}
+                                  )
+                                })}
                               </ol>
                             </div>
                           )}

@@ -32,3 +32,17 @@ export function dpdFollowLinkCode(value: string | null | undefined): string | nu
 export function dpdFollowLink(code: string): string {
   return `https://www.dpd.co.uk/d/${code}`
 }
+
+/**
+ * Where one box of a split delivery can be followed in a browser: its own
+ * follow-my-parcel link once staff have pasted it in, otherwise DPD's public
+ * page for the box's parcel key ('15505217099684*21473'), which shows the scans
+ * without the driver and the stop. Null for a key that is not that shape, so a
+ * stray value is never turned into a link to somewhere else.
+ */
+export function dpdBoxTrackingHref(box: { code: string; shortCode: string | null }): string | null {
+  const short = box.shortCode?.trim()
+  if (short && /^[A-Za-z0-9_-]{6,32}$/.test(short)) return dpdFollowLink(short)
+  const code = box.code.trim()
+  return /^\d{8,20}\*\d{1,8}$/.test(code) ? `https://track.dpd.co.uk/parcels/${code}` : null
+}

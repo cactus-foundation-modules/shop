@@ -1033,7 +1033,11 @@ export default async function ShopAccountOrderDetailPage({ params, searchParams 
                         on different days: which have come, and which are
                         still to come. */}
                     {isSplitConsignment(shipment.consignmentParcels) && (
-                      <ConsignmentParcels parcels={shipment.consignmentParcels} timezone={timezone} />
+                      <ConsignmentParcels
+                        parcels={shipment.consignmentParcels}
+                        timezone={timezone}
+                        showLinks={!deliveryById.get(shipment.id)?.arrived && deliveryById.get(shipment.id)?.showTracking !== false}
+                      />
                     )}
                     {/* And only while it is still coming. Everything that
                         button offers - a safe place, a neighbour, a different
