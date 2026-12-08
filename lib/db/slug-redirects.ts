@@ -91,7 +91,7 @@ export async function collectProductRedirectSlugs(productId: string): Promise<st
       SELECT c."slug"
       FROM "svr_variants" v
       JOIN "shp_products" c ON c."id" = v."child_product_id"
-      WHERE v."parent_product_id" = ${productId}
+      WHERE v."product_id" = ${productId}
     `
     for (const c of children) {
       if (c.slug) slugs.add(c.slug)
@@ -104,7 +104,10 @@ export async function collectProductRedirectSlugs(productId: string): Promise<st
 
 function isMissingRelation(err: unknown): boolean {
   if (!(err instanceof Prisma.PrismaClientKnownRequestError)) return false
-  if (err.code === 'P2010' && String(err.meta?.message ?? '').includes('does not exist')) return true
+  // The TABLE missing (no variations module), and only that. Matching any
+  // "does not exist" also swallowed a misspelt column, which is how this query
+  // quietly found no variation children for its whole first life.
+  if (err.code === 'P2010' && /relation "[^"]+" does not exist/.test(String(err.meta?.message ?? ''))) return true
   return err.code === 'P2021'
 }
 

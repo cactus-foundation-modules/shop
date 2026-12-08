@@ -1569,6 +1569,24 @@ CREATE INDEX IF NOT EXISTS "shp_product_slug_redirects_target_slug_idx"
     ON "shp_product_slug_redirects" ("target_slug")
     WHERE "target_slug" IS NOT NULL;
 
+-- Mirror of 084_category_slug_redirects.sql. Old category addresses forward
+-- permanently when a category is renamed, or removed with a redirect set.
+CREATE TABLE IF NOT EXISTS "shp_category_slug_redirects" (
+    "slug" TEXT NOT NULL,
+    "target_slug" TEXT,
+    "target_path" TEXT,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "shp_category_slug_redirects_pkey" PRIMARY KEY ("slug"),
+    CONSTRAINT "shp_category_slug_redirects_target_check" CHECK (
+        ("target_slug" IS NOT NULL AND "target_path" IS NULL)
+        OR ("target_slug" IS NULL AND "target_path" IS NOT NULL)
+    )
+);
+
+CREATE INDEX IF NOT EXISTS "shp_category_slug_redirects_target_slug_idx"
+    ON "shp_category_slug_redirects" ("target_slug")
+    WHERE "target_slug" IS NOT NULL;
+
 -- Mirror of 064_order_charges.sql and 066_redelivery_charges.sql. A redelivery
 -- fee raised on an order after a failed delivery, which the customer pays from
 -- their order page, or has kept back out of their refund - with any

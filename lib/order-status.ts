@@ -13,6 +13,7 @@ import { notifyOrderCompleted } from '@/modules/shop/lib/order-completed-hooks'
 import { parentOrderVars, replacementDeliveryVars } from '@/modules/shop/lib/replacement-emails'
 import { issueInvoiceForOrder, shouldIssueOn, type InvoiceTrigger } from '@/modules/shop/lib/invoices'
 import { invoiceEmailAttachment } from '@/modules/shop/lib/invoice-attachment'
+import { gatherOrderEmailAttachments } from '@/modules/shop/lib/order-email-attachments'
 import { renderOrderItemsEmailTable } from '@/modules/shop/lib/order-items-email'
 import { customerReferenceVars } from '@/modules/shop/lib/email'
 import { formatMoney } from '@/modules/shop/lib/money'
@@ -325,6 +326,12 @@ export async function applyOrderStatusChange({ orderId, status, sendEmail, email
       // filing paperwork yet.
       const invoice = status === 'COMPLETED' ? await invoiceEmailAttachment(orderId, config) : null
 
+      // Whatever other modules want to send with this one - the instructions
+      // for what was bought, on the completion email - plus the merge values
+      // that let the owner's wording say so. See lib/order-email-attachments.ts.
+      const extra = await gatherOrderEmailAttachments(trigger, order)
+      const attachments = [...(invoice ? [invoice] : []), ...extra.attachments]
+
       // The parcels' own numbers, read back off the order rather than taken
       // from the argument, so the email quotes everything that has gone out
       // and not merely whatever was typed into this one change. Only gathered
@@ -340,6 +347,7 @@ export async function applyOrderStatusChange({ orderId, status, sendEmail, email
         {
           ...await orderStatusEmailVars(order, config, dispatch),
           ...dispatchDeliveryVars(shipments),
+          ...extra.vars,
           // Only the replacement wording asks for these, and the parent's number
           // is the one the customer actually recognises - the replacement's own
           // is one they have never seen.
@@ -348,7 +356,7 @@ export async function applyOrderStatusChange({ orderId, status, sendEmail, email
           // read on the message that is about the delivery.
           ...(trigger === 'REPLACEMENT_DELIVERED' ? await replacementDeliveryVars(order) : {}),
         },
-        invoice ? { attachments: [invoice] } : undefined,
+        attachments.length ? { attachments } : undefined,
       )
     }
   }

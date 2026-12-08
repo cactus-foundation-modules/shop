@@ -405,8 +405,20 @@ export function CategoriesScreen() {
       ? `"${cat.name}" and its ${childCount} sub-categor${childCount === 1 ? 'y' : 'ies'} will be removed. Any products filed in them stay in your catalogue - they just lose this filing.`
       : `"${cat.name}" will be removed. Any products filed in it stay in your catalogue - they just lose this filing.`
     if (!(await confirm({ title: 'Delete category?', message }))) return
-    const res = await fetch(`/api/m/shop/admin/categories/${cat.id}`, { method: 'DELETE' })
-    if (!res.ok) await showAlert((await res.json()).error ?? 'Could not delete this category.', 'Delete failed')
+    // Optional forwarding address, the same offer a deleted product gets: the
+    // old link sends people somewhere sensible rather than to "not found".
+    const redirectTo = await promptText({
+      title: 'Redirect the old link?',
+      message: 'Optional. Send visitors to another category\'s web address, or a page on your site starting with /. Click Cancel on this box to delete without a redirect.',
+      placeholder: 'e.g. office-chairs or /shop/collections/leather-office-chairs',
+      confirmLabel: 'Continue',
+    })
+    const res = await fetch(`/api/m/shop/admin/categories/${cat.id}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ redirectTo: redirectTo ?? null }),
+    })
+    if (!res.ok) { await showAlert((await res.json().catch(() => ({}))).error ?? 'Could not delete this category.', 'Delete failed'); return }
     if (editingId === cat.id) setEditingId(null)
     refresh()
   }

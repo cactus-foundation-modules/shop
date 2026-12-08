@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { notFound } from 'next/navigation'
+import { notFound, permanentRedirect } from 'next/navigation'
 import Link from 'next/link'
 import { getCategoryBySlug, getCategoryAncestorPath, listCategories, resolveCategoryProductFilter, listTags } from '@/modules/shop/lib/db/catalogue'
 import { listProducts, getProductMediaForProducts, getProductTagIdsForProducts, HARD_MAX_PER_PAGE } from '@/modules/shop/lib/db/products'
@@ -15,6 +15,7 @@ const CATEGORY_PAGE_SIZE = 60
 // against a 3-column grid, which marked the first card of the SECOND row urgent.
 const GRID_COLUMNS = 3
 import { getShopConfigCached } from '@/modules/shop/lib/config'
+import { resolveCategorySlugRedirect } from '@/modules/shop/lib/db/category-slug-redirects'
 import { pageFromParams, pageTitleSuffix } from '@/modules/shop/lib/page-href'
 import { getShopBreakpoints } from '@/modules/shop/lib/breakpoints'
 import { getShopGate } from '@/modules/shop/lib/access'
@@ -75,7 +76,24 @@ export default async function ShopCategoryPage({ params, searchParams }: { param
   if (gate.blocked) return <ShopClosedNotice message={gate.message} />
 
   const category = await getCategoryBySlug(slug)
-  if (!category) notFound()
+  if (!category) {
+    // A category that was renamed, merged or deleted may have left a forwarding
+    // address. Only consulted once the slug is known to be nobody's, so a live
+    // category never pays for the lookup. The query string rides along, so a
+    // filtered or paged link lands on the same cut of the new shelf.
+    const forward = await resolveCategorySlugRedirect(slug)
+    if (forward) {
+      const query = new URLSearchParams()
+      for (const [key, value] of Object.entries(await searchParams)) {
+        if (typeof value === 'string') query.append(key, value)
+        else if (Array.isArray(value)) for (const v of value) query.append(key, v)
+      }
+      const qs = query.toString()
+      const path = forward.kind === 'path' ? forward.path : `/shop/categories/${forward.slug}`
+      permanentRedirect(`${path}${qs ? `${path.includes('?') ? '&' : '?'}${qs}` : ''}`)
+    }
+    notFound()
+  }
 
   const layout = await resolveThemeLayout('shopCategory', { moduleName: 'shop', slug: category.slug })
   if (layout?.builderData) {

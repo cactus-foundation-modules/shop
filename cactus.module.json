@@ -1,6 +1,6 @@
 {
   "name": "shop",
-  "version": "0.1.572",
+  "version": "0.1.573",
   "tablePrefix": "shp_",
   "notificationKinds": [
     {"id": "new-order", "label": "New orders", "description": "An order has been placed or is awaiting payment.", "dedupePrefix": "shop:order:"},
@@ -67,6 +67,7 @@
     "shp_stock_movements",
     "shp_products",
     "shp_product_slug_redirects",
+    "shp_category_slug_redirects",
     "shp_product_media",
     "shp_categories",
     "shp_product_categories",

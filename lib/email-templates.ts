@@ -149,10 +149,15 @@ export const shopEmailTemplates: EmailTemplateDef[] = [
   {
     key: 'shop.status-completed',
     label: 'Order completed',
-    subject: 'Your order {{orderNumber}} is complete',
-    bodyHtml: '<p>Hi {{customerName}},</p><p>Your order <strong>{{orderNumber}}</strong> is now complete. Thanks for shopping with us.</p>{{#if hasReportIssueUrl}}<p>Something not right with it? <a href="{{reportIssueUrl}}">Tell us about it</a> and we will put it right.</p>{{/if}}{{#if hasOrderUrl}}<p>Keep track of your order at <a href="{{orderUrl}}">{{orderUrl}}</a></p>{{/if}}',
-    mergeTags: ['customerName', 'orderNumber', 'orderItems', 'orderTotal', 'shippingAddress', 'customerReference', 'customerReferenceLabel', 'shopName', 'orderUrl', 'hasOrderUrl', 'reportIssueUrl', 'hasReportIssueUrl', 'hasReviewRequest'],
-    rawTags: ['orderItems'],
+    subject: 'Your order {{orderNumber}} is complete{{#if hasInstructions}} - instructions attached{{/if}}',
+    bodyHtml: '<p>Hi {{customerName}},</p><p>Your order <strong>{{orderNumber}}</strong> is now complete. Thanks for shopping with us.</p>{{#if hasInstructions}}<p>We have attached the instructions for what you bought, so they are to hand when you need them:</p>{{instructionsList}}{{/if}}{{#if hasReportIssueUrl}}<p>Something not right with it? <a href="{{reportIssueUrl}}">Tell us about it</a> and we will put it right.</p>{{/if}}{{#if hasOrderUrl}}<p>Keep track of your order at <a href="{{orderUrl}}">{{orderUrl}}</a></p>{{/if}}',
+    mergeTags: ['customerName', 'orderNumber', 'orderItems', 'orderTotal', 'shippingAddress', 'customerReference', 'customerReferenceLabel', 'shopName', 'orderUrl', 'hasOrderUrl', 'reportIssueUrl', 'hasReportIssueUrl', 'hasReviewRequest', 'hasInstructions', 'hasNoInstructions', 'instructionsList'],
+    // instructionsList is a list of the attached files' names, assembled and
+    // escaped by whichever module attached them (shop.order-email-attachments).
+    // hasInstructions / hasNoInstructions are given resting values in
+    // lib/order-email-attachments.ts, so both read correctly on a shop with no
+    // such module installed.
+    rawTags: ['orderItems', 'instructionsList'],
     transactional: false,
   },
   {

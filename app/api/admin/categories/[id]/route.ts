@@ -1,11 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { requireShopUser } from '@/modules/shop/lib/access'
-import { getCategoryById, updateCategory, deleteCategory, categoryReparentWouldCycle } from '@/modules/shop/lib/db'
+import { getCategoryById, getCategoryBySlug, updateCategory, deleteCategory, categoryReparentWouldCycle } from '@/modules/shop/lib/db'
 import { findMediaDrift } from '@/modules/shop/lib/media/refile'
 import { fileCategoryImage } from '@/modules/shop/lib/media/category-media'
 import { slugify, ensureUniqueCategorySlug } from '@/modules/shop/lib/slug'
 import { FaqSetBodySchema } from '@/modules/shop/lib/faq'
+import {
+  collectCategoryRedirectSlugs,
+  parseCategoryRedirectTarget,
+  recordCategorySlugRedirect,
+  recordCategorySlugRedirectTarget,
+} from '@/modules/shop/lib/db/category-slug-redirects'
 
 const Body = z.object({
   name: z.string().min(1).optional(),
@@ -46,6 +52,9 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   // left to compare against.
   const before = await getCategoryById(id)
   await updateCategory(id, { ...fields, ...(slug ? { slug } : {}) })
+  // The old address forwards to the new one, so a link somebody saved, or one a
+  // search engine still holds, lands on the renamed category rather than nowhere.
+  if (slug && before && before.slug !== slug) await recordCategorySlugRedirect(before.slug, slug)
   // File the picture in the category's own library folder, after the write so it
   // follows a rename or a move rather than the path the category had a moment
   // ago. A no-op when there is no picture, or when it is hosted elsewhere.
@@ -83,12 +92,45 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   return NextResponse.json({ success: true, mediaDrift })
 }
 
-export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+const DeleteBody = z.object({
+  redirectTo: z.string().max(500).nullable().optional(),
+})
+
+export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const gate = await requireShopUser('shop.products')
   if (gate.error) return gate.error
   const { id } = await params
+
+  // Optional: where the old address should send people. Another category's slug
+  // or a path on the site. A request with no body deletes without one, as before.
+  let redirectTo: string | null | undefined
+  const raw = await request.text()
+  if (raw.trim()) {
+    let json: unknown
+    try { json = JSON.parse(raw) } catch { return NextResponse.json({ error: 'Invalid request' }, { status: 400 }) }
+    const parsed = DeleteBody.safeParse(json)
+    if (!parsed.success) return NextResponse.json({ error: 'Invalid request' }, { status: 400 })
+    redirectTo = parsed.data.redirectTo
+  }
+  const redirectTarget = parseCategoryRedirectTarget(redirectTo ?? undefined)
+  if (redirectTo?.trim() && !redirectTarget) {
+    return NextResponse.json({ error: 'Redirect must be another category\'s web address or a page starting with /.' }, { status: 400 })
+  }
+
+  // The whole sub-tree goes with the category, so every slug in it forwards.
+  const slugsToForward = redirectTarget ? await collectCategoryRedirectSlugs(id) : []
+  if (redirectTarget && 'categorySlug' in redirectTarget) {
+    if (slugsToForward.includes(redirectTarget.categorySlug)) {
+      return NextResponse.json({ error: 'A category cannot redirect to itself or to one of its own sub-categories.' }, { status: 400 })
+    }
+    if (!(await getCategoryBySlug(redirectTarget.categorySlug))) {
+      return NextResponse.json({ error: 'No category has that web address. Check the spelling, or use a page starting with /.' }, { status: 400 })
+    }
+  }
+
   // Cascades the whole sub-tree (parent_id ON DELETE CASCADE). Products keep
   // existing; they just lose their filing under these categories.
   await deleteCategory(id)
+  if (redirectTarget && slugsToForward.length > 0) await recordCategorySlugRedirectTarget(slugsToForward, redirectTarget)
   return NextResponse.json({ success: true })
 }
