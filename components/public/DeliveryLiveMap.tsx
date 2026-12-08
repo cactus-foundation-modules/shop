@@ -6,9 +6,10 @@ import { freshnessFromAge, MAX_LIVE_SESSION_MS, SLOW_POLL_MS } from '@/modules/s
 
 // The van, while it is on its way.
 //
-// Three things in one panel, in the order somebody cares about them: the
-// courier's own sentence about how far off the crew is, a map with the van on
-// it, and - last but never optional - how old that position actually is.
+// Three things in one panel, in the order somebody cares about them: how many
+// drops the crew has before yours (with the courier's own sentence under it),
+// a map with the van on it, and - last but never optional - how old that
+// position actually is.
 //
 // WHY THE PAGE POLLS AND THE SERVER DOES NOT
 //
@@ -37,6 +38,13 @@ export type LiveDeliveryState = {
   live: boolean
   /** The courier's own words, shown as they wrote them. */
   crewLine: string | null
+  /** 'Mozam has one more drop to make before yours.', worded on the server
+   *  (lib/tracking/live-line.ts) so the heading and the drop count it is read
+   *  from always arrive together. '' or absent where it is not known. */
+  round?: string
+  /** The shop's own picture for the van (Couriers settings), drawn in place of
+   *  the arrow and never turned. '' or absent means the arrow. */
+  vanImageUrl?: string
   dropsAway: number | null
   destination: { lat: string; lng: string } | null
   arrived: boolean
@@ -76,6 +84,20 @@ function markerElement(html: string, className: string): HTMLElement {
   const element = document.createElement('div')
   element.className = className
   element.innerHTML = html
+  return element
+}
+
+/** The shop's picture, or the arrow when it has not chosen one. Built with
+ *  DOM calls rather than markup so the address is never parsed as HTML. */
+function vanElement(imageUrl: string | undefined): HTMLElement {
+  if (!imageUrl) return markerElement(VAN_ICON, 'sod-van-pin')
+  const element = document.createElement('div')
+  element.className = 'sod-van-pic'
+  const image = document.createElement('img')
+  image.src = imageUrl
+  image.alt = ''
+  image.draggable = false
+  element.appendChild(image)
   return element
 }
 
@@ -223,7 +245,7 @@ export default function DeliveryLiveMap({ orderId, shipmentId, initial, endpoint
       })
       instance.on('error', () => setMapFailed(true))
 
-      vanMarker.current = new maplibre.Marker({ element: markerElement(VAN_ICON, 'sod-van-pin') })
+      vanMarker.current = new maplibre.Marker({ element: vanElement(state.vanImageUrl) })
         .setLngLat(asPosition(position))
         .addTo(instance)
 
@@ -241,7 +263,9 @@ export default function DeliveryLiveMap({ orderId, shipmentId, initial, endpoint
     return () => {
       cancelled = true
     }
-  }, [position, state.destination])
+    // The picture is read when the map is built; the guard at the top keeps a
+    // later change to it from building a second map.
+  }, [position, state.destination, state.vanImageUrl])
 
   // Moving what is already there, rather than rebuilding it, then reframing so
   // the van and the address are both in view again - zooming in as the van gets
@@ -249,13 +273,14 @@ export default function DeliveryLiveMap({ orderId, shipmentId, initial, endpoint
   useEffect(() => {
     if (!map.current || !position) return
     vanMarker.current?.setLngLat(asPosition(position))
-    if (typeof position.heading === 'number') vanMarker.current?.setRotation(position.heading)
+    // Only the arrow turns. The shop's own picture is drawn as they chose it.
+    if (!state.vanImageUrl && typeof position.heading === 'number') vanMarker.current?.setRotation(position.heading)
     map.current.fitBounds(framing(position, state.destination), {
       padding: FIT_PADDING,
       maxZoom: FIT_MAX_ZOOM,
       duration: 800,
     })
-  }, [position, state.destination])
+  }, [position, state.destination, state.vanImageUrl])
 
   useEffect(() => {
     return () => {
@@ -267,9 +292,15 @@ export default function DeliveryLiveMap({ orderId, shipmentId, initial, endpoint
   if (state.arrived) return null
   if (!state.crewLine && !position) return null
 
+  const heading = state.round || state.crewLine || ''
+
   return (
     <section className="sod-live" aria-label="Where your delivery is">
-      {state.crewLine && <p className="sod-live-line">{state.crewLine}</p>}
+      {/* How many doors before yours, as the panel's heading, in the site's own
+          heading font. The courier's own sentence follows it as written; where
+          there is no count to word, their sentence becomes the heading. */}
+      {heading && <h2 className="sod-live-title">{heading}</h2>}
+      {state.crewLine && state.crewLine !== heading && <p className="sod-live-line">{state.crewLine}</p>}
 
       {position && !mapFailed && <div className="sod-live-map" ref={container} role="presentation" />}
 

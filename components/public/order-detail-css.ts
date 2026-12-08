@@ -25,8 +25,12 @@
 export const DELIVERY_LIVE_MAP_CSS = `
 /* --- Where the van is ---------------------------------------------------- */
 .sod-live{display:grid;gap:0.5rem;margin-top:0.75rem}
+/* The heading font the site sets in its typography settings, so this reads as
+   part of the shop rather than as a courier's widget dropped into it. */
+.sod-live-title{margin:0;font-family:var(--font-heading);font-size:1.375rem;line-height:1.25;
+  font-weight:650;color:var(--color-text)}
 .sod-live-line{margin:0;font-weight:600;color:var(--color-text)}
-.sod-live-map{height:15rem;width:100%;border-radius:0.5rem;overflow:hidden;
+.sod-live-map{height:30rem;width:100%;border-radius:0.5rem;overflow:hidden;
   border:1px solid var(--color-border);background:var(--color-bg-subtle)}
 .sod-live-age{margin:0;font-size:0.8125rem;color:var(--color-text-muted)}
 /* Old enough to distrust. Toned, not hidden: a stale position with an honest
@@ -38,7 +42,14 @@ export const DELIVERY_LIVE_MAP_CSS = `
   box-shadow:0 1px 4px var(--color-overlay)}
 .sod-van-pin{background:var(--color-primary);color:var(--color-on-primary)}
 .sod-home-pin{background:var(--color-surface);color:var(--color-text)}
-@media (max-width:30rem){.sod-live-map{height:11rem}}
+/* The shop's own van picture. No circle and no border: it is a picture, not a
+   pin, and it sits on the map as drawn with a soft shadow to lift it off the
+   streets. */
+.sod-van-pic{width:4.5rem;height:4.5rem;pointer-events:none}
+.sod-van-pic img{display:block;width:100%;height:100%;object-fit:contain;
+  filter:drop-shadow(0 2px 3px var(--color-overlay))}
+@media (max-width:30rem){.sod-live-map{height:22rem}.sod-live-title{font-size:1.1875rem}
+  .sod-van-pic{width:3.5rem;height:3.5rem}}
 `
 
 export const ORDER_DETAIL_CSS = `

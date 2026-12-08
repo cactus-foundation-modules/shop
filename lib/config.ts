@@ -653,6 +653,16 @@ export const ShpConfigSchema = z.object({
     )
     .default([]),
 
+  // The picture drawn for the van on the customer's live delivery map, from
+  // the media library. Empty means the plain arrow, which turns with the van.
+  // A picture does not turn: it is drawn as the owner chose it, and a cartoon
+  // lying on its side because the van is heading west helps nobody.
+  liveMapVanImageUrl: z
+    .string()
+    .max(1000)
+    .refine((v) => v === '' || /^(https?:\/\/|\/)/i.test(v), 'Must be a web address or a path on this site')
+    .default(''),
+
   // -------------------------------------------------------------------------
   // Invoices
   // -------------------------------------------------------------------------

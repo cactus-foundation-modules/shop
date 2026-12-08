@@ -52,6 +52,7 @@ import { calendarDateIn } from '@/lib/config/timezone'
 import { courierForShipment } from '@/modules/shop/lib/courier-faqs'
 import { courierIsPolled } from '@/modules/shop/lib/tracking/stage-meaning'
 import { livePollIntervalMs, storedPositionFreshness } from '@/modules/shop/lib/tracking/live-delivery'
+import { liveRoundLine } from '@/modules/shop/lib/tracking/live-line'
 import DeliveryLiveMap, { type LiveDeliveryState } from '@/modules/shop/components/public/DeliveryLiveMap'
 import { TrackingCheckOnView } from '@/modules/shop/components/public/TrackingCheckOnView'
 import { FAQ_QUERY_KEY } from '@/modules/shop/lib/courier-faqs'
@@ -447,6 +448,8 @@ export default async function ShopAccountOrderDetailPage({ params, searchParams 
     ? {
         live: true,
         crewLine: liveShipment.crewLine,
+        round: liveRoundLine(liveShipment),
+        vanImageUrl: config.liveMapVanImageUrl,
         dropsAway: liveShipment.dropsAway,
         destination: liveShipment.destinationLat && liveShipment.destinationLng
           ? { lat: liveShipment.destinationLat, lng: liveShipment.destinationLng }

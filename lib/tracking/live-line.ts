@@ -66,6 +66,38 @@ function dropsAway(stopNumber: number | null, stopsCompleted: number | null): nu
 }
 
 /**
+ * What somebody actually wants to know: how many doors before mine. The
+ * driver's total round is not mentioned at all - it only ever made a near
+ * delivery sound far off. '' when the count is not known.
+ */
+function roundSentence(driverName: string | null, away: number | null): string {
+  if (away === null) return ''
+  const driver = driverName?.trim() || 'Your driver'
+  if (away === 0) return `${driver} is on their way to you now.`
+  if (away === 1) return `${driver} has one more drop to make before yours.`
+  return `${driver} has ${away} more drops to make before yours.`
+}
+
+/**
+ * The same sentence for the van map's heading, from whatever the courier gave.
+ *
+ * The courier's stop numbers where there are some, and otherwise the drop count
+ * read out of the crew's own sentence - a courier that only ever writes "2
+ * drops before you" still earns a heading. Nothing when neither is known:
+ * a guessed count above a map is worse than none.
+ */
+export function liveRoundLine(input: {
+  driverName: string | null
+  stopNumber: number | null
+  stopsCompleted: number | null
+  dropsAway: number | null
+}): string {
+  const away = dropsAway(input.stopNumber, input.stopsCompleted)
+    ?? (input.dropsAway === null ? null : Math.max(0, input.dropsAway))
+  return roundSentence(input.driverName, away)
+}
+
+/**
  * The live progress of one delivery, in words a person would use.
  *
  * Everything is optional and every part is dropped rather than guessed. A
@@ -82,19 +114,8 @@ export function liveProgress(input: {
   checkedAt: Date | null
   now: Date
 }): LiveProgress {
-  const driver = input.driverName?.trim() || 'Your driver'
   const away = dropsAway(input.stopNumber, input.stopsCompleted)
-
-  // What somebody actually wants to know: how many doors before mine. The
-  // driver's total round is not mentioned at all - it only ever made a near
-  // delivery sound far off.
-  const round = away === null
-    ? ''
-    : away === 0
-      ? `${driver} is on their way to you now.`
-      : away === 1
-        ? `${driver} has one more drop to make before yours.`
-        : `${driver} has ${away} more drops to make before yours.`
+  const round = roundSentence(input.driverName, away)
 
   const remaining = input.minutesToStop === null
     ? null

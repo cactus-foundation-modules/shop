@@ -8,6 +8,7 @@ import { readParcelTracking } from '@/modules/shop/lib/tracking/read-parcel'
 import { storeParcelReading } from '@/modules/shop/lib/tracking/store-reading'
 import { fetchVehiclePosition, positionUrl } from '@/modules/shop/lib/tracking/multidrop-position'
 import { cachedVehiclePosition } from '@/modules/shop/lib/tracking/position-cache'
+import { liveRoundLine } from '@/modules/shop/lib/tracking/live-line'
 import { livePollIntervalMs, SLOW_POLL_MS, storedPositionFreshness } from '@/modules/shop/lib/tracking/live-delivery'
 import type { LiveDeliveryState } from '@/modules/shop/components/public/DeliveryLiveMap'
 import type { ShpShipment } from '@/modules/shop/lib/types'
@@ -49,6 +50,8 @@ export async function liveDeliveryAnswer(orderId: string, shipment: ShpShipment)
   const base = {
     live: false,
     crewLine: shipment.crewLine,
+    round: liveRoundLine(shipment),
+    vanImageUrl: config.liveMapVanImageUrl,
     dropsAway: shipment.dropsAway,
     destination: destinationOf(shipment),
     arrived: !!shipment.deliveredAt,
@@ -115,6 +118,7 @@ export async function liveDeliveryAnswer(orderId: string, shipment: ShpShipment)
       destination: destinationOf(current),
       live: true,
       crewLine: current.crewLine,
+      round: liveRoundLine(current),
       dropsAway: current.dropsAway,
       pollAfterMs: livePollIntervalMs(current.dropsAway),
       ...(stored
@@ -163,6 +167,7 @@ export async function liveDeliveryAnswer(orderId: string, shipment: ShpShipment)
     destination: destinationOf(current),
     live: true,
     crewLine: current.crewLine,
+    round: liveRoundLine(current),
     dropsAway: current.dropsAway,
     pollAfterMs: livePollIntervalMs(current.dropsAway),
     position: shown

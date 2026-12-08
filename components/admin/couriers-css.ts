@@ -18,6 +18,17 @@ export const couriersCss = `
 .scr-status{margin:0.75rem 0 0;font-size:0.8125rem}
 .scr-status--ok{color:var(--color-success)}
 .scr-status--err{color:var(--color-error)}
+/* The van picture for the customer's live map, under the courier list. */
+.scr-van{display:flex;align-items:center;gap:0.875rem;margin-top:1rem;padding:0.875rem 1rem;
+  border:1px solid var(--color-border);border-radius:var(--radius-md)}
+.scr-van-preview{flex-shrink:0;width:3.5rem;height:3.5rem;display:grid;place-items:center;
+  border-radius:var(--radius-md);background:var(--color-bg-subtle);overflow:hidden}
+.scr-van-preview img{width:100%;height:100%;object-fit:contain}
+.scr-van-arrow{font-size:1.5rem;color:var(--color-primary)}
+.scr-van-hint{margin:0.25rem 0 0;font-size:0.8125rem;color:var(--color-text-secondary)}
+.scr-van-actions{display:flex;flex-wrap:wrap;gap:0.5rem;justify-content:flex-end}
+.scr-van .scr-name{display:flex;align-items:center}
+@media (max-width:40rem){.scr-van{flex-wrap:wrap}.scr-van-actions{width:100%;justify-content:flex-start}}
 
 .scr-overlay{position:fixed;inset:0;z-index:10000;background:var(--color-overlay);display:flex;align-items:center;justify-content:center;padding:1rem}
 .scr-modal{background:var(--color-surface);color:var(--color-text);border:1px solid var(--color-border);border-radius:var(--radius-xl);width:100%;max-width:720px;max-height:min(90vh,920px);display:flex;flex-direction:column;box-shadow:var(--shadow-xl);overflow:hidden}

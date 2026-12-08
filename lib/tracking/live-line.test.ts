@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { liveProgress, spokenMinutes } from '@/modules/shop/lib/tracking/live-line'
+import { liveProgress, liveRoundLine, spokenMinutes } from '@/modules/shop/lib/tracking/live-line'
 
 const NOW = new Date('2026-09-10T11:00:00Z')
 
@@ -80,5 +80,28 @@ describe('liveProgress', () => {
       stopsTotal: null, minutesToStop: null, checkedAt: null, now: NOW,
     })
     expect(p).toEqual({ round: '', yours: '', fraction: null })
+  })
+})
+
+describe('liveRoundLine', () => {
+  it('words the stop numbers when the courier gives them', () => {
+    expect(liveRoundLine({ driverName: 'Mozam', stopNumber: 34, stopsCompleted: 33, dropsAway: null }))
+      .toBe('Mozam has one more drop to make before yours.')
+  })
+
+  it('prefers the stop numbers over the count read from the sentence', () => {
+    expect(liveRoundLine({ driverName: null, stopNumber: 10, stopsCompleted: 7, dropsAway: 5 }))
+      .toBe('Your driver has 3 more drops to make before yours.')
+  })
+
+  it('falls back to the drop count read from the crew sentence', () => {
+    expect(liveRoundLine({ driverName: null, stopNumber: null, stopsCompleted: null, dropsAway: 1 }))
+      .toBe('Your driver has one more drop to make before yours.')
+    expect(liveRoundLine({ driverName: '  ', stopNumber: null, stopsCompleted: null, dropsAway: 0 }))
+      .toBe('Your driver is on their way to you now.')
+  })
+
+  it('says nothing when there is no count to word', () => {
+    expect(liveRoundLine({ driverName: 'Mozam', stopNumber: null, stopsCompleted: 4, dropsAway: null })).toBe('')
   })
 })

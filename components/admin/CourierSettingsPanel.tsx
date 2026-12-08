@@ -10,6 +10,7 @@ import {
   type SaveOptions,
 } from '@/modules/shop/components/admin/CourierEditModal'
 import { ArrowDownIcon, ArrowUpIcon } from '@/modules/shop/components/admin/courier-icons'
+import { LiveMapVanPicture } from '@/modules/shop/components/admin/LiveMapVanPicture'
 import { couriersCss } from '@/modules/shop/components/admin/couriers-css'
 import { AlertIcon } from '@/modules/shop/components/admin/order-icons'
 import { missingStageLists, type StageListKey } from '@/modules/shop/lib/tracking/known-stages'
@@ -255,6 +256,8 @@ export function CourierSettingsPanel() {
 
       {message && <p className="scr-status scr-status--ok" role="status">{message}</p>}
       {moveError && <p className="scr-status scr-status--err" role="alert">{moveError}</p>}
+
+      <LiveMapVanPicture />
 
       {editing && (
         <CourierEditModal
