@@ -25,7 +25,8 @@ vi.mock('@/modules/shop/lib/db/shipments', () => ({
 }))
 vi.mock('@/modules/shop/lib/db/orders', () => ({ getOrderById: vi.fn(async () => ({ orderNumber: 'DW000001' })) }))
 const maybeSendCourierDayEmail = vi.hoisted(() => vi.fn())
-vi.mock('@/modules/shop/lib/delivery-slot-email', () => ({ maybeSendCarrierWindowEmail: vi.fn(), maybeSendCourierDayEmail }))
+const maybeSendCarrierWindowEmail = vi.hoisted(() => vi.fn())
+vi.mock('@/modules/shop/lib/delivery-slot-email', () => ({ maybeSendCarrierWindowEmail, maybeSendCourierDayEmail }))
 vi.mock('@/modules/shop/lib/failed-delivery-email', () => ({ maybeSendFailedDeliveryEmail: vi.fn() }))
 vi.mock('@/modules/shop/lib/tracking/signature-capture', () => ({ captureSignature }))
 
@@ -188,5 +189,24 @@ describe('storeParcelReading with a delivery note and a photograph (Palletways)'
   it('does not fetch the photograph again once one is kept', async () => {
     await storeParcelReading(palletways, { ...parcel, deliveryPhotoUrl: 'https://media/kept.jpg' } as ShpShipment, delivered, 'Europe/London')
     expect(recordDeliveryPhoto).not.toHaveBeenCalled()
+  })
+})
+
+// AIT's tracking page shows a holding window until the round is planned, so
+// its times are kept off emails while the parcel waits - but on the van they
+// are the round's own estimate, and the customer is told them (order DW000298).
+describe('storeParcelReading and an AIT window', () => {
+  const window = { windowFrom: new Date('2026-12-09T16:48:00Z'), windowTo: new Date('2026-12-09T18:48:00Z') }
+
+  beforeEach(() => maybeSendCarrierWindowEmail.mockClear())
+
+  it('keeps the holding window off the email while the parcel waits', async () => {
+    await storeParcelReading(ait, parcel, reading({ stage: 'Booked', outForDelivery: false, delivered: false, ...window }), 'Europe/London')
+    expect(maybeSendCarrierWindowEmail).toHaveBeenCalledWith(parcel, expect.anything(), 'Europe/London', false)
+  })
+
+  it('lets the window be emailed once the parcel is out for delivery', async () => {
+    await storeParcelReading(ait, parcel, reading({ stage: 'Out for delivery', outForDelivery: true, delivered: false, ...window }), 'Europe/London')
+    expect(maybeSendCarrierWindowEmail).toHaveBeenCalledWith(parcel, expect.anything(), 'Europe/London', true)
   })
 })

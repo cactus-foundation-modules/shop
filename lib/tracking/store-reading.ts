@@ -75,8 +75,9 @@ export async function storeParcelReading(
   // A delayed parcel's new day, booked by the courier, is the 'new date'
   // email the delay promised rather than the ordinary window one. A courier
   // whose page shows a holding window (AIT) has its day told and its times
-  // kept off every email (lib/tracking/provisional-window.ts).
-  const courierTimes = courierTimesEmailable(courier.trackingSource)
+  // kept off every email until it is on the van, when the times are the
+  // round's own estimate (lib/tracking/provisional-window.ts).
+  const courierTimes = courierTimesEmailable(courier.trackingSource, outToday)
   const answeredDelay = !delivered && await maybeAnswerDelayFromCourier(parcel, current, timezone, courierTimes)
   if (!answeredDelay) await maybeSendCarrierWindowEmail(parcel, current, timezone, courierTimes)
   // The day the courier has booked before it has any times. After the window

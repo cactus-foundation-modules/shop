@@ -230,7 +230,10 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
         // where their tracking page shows a holding window (AIT). The edit
         // form judges "will this save email a new window?" against this.
         emailBooking: deliveryBookingForShipment(shipment, timezone, {
-          courierTimes: courierTimesEmailable(courier?.trackingSource),
+          courierTimes: courierTimesEmailable(
+            courier?.trackingSource,
+            shipment.carrierOutForDelivery === true && !shipment.deliveredAt,
+          ),
         }),
         // The courier's own setting says they rebook, so there is nothing for
         // staff to switch on this parcel.
