@@ -483,6 +483,23 @@ export const ShpConfigSchema = z.object({
   //                     recorded by hand would get them.
   despatchFromSupplierTracking: z.enum(['off', 'record', 'record-and-tell']).default('off'),
 
+  // Which email goes when an order is completed by anything other than the
+  // courier's tracking - the owner picking Completed on the order screen or
+  // the bulk bar, mostly (lib/order-status.ts).
+  //
+  //   completed - "Order completed", as it always has. The default: a shop
+  //               that never asked for this is not changed by it.
+  //   delivered - "Order delivered", with the same invoice and instructions
+  //               the courier's own completion sends it with. For a shop that
+  //               has switched "Order completed" off and lives on the
+  //               delivered emails, so an order finished by hand before the
+  //               tracking caught up still gets its paperwork. Never a second
+  //               copy: an order already told it was delivered
+  //               (lib/delivered-email.ts) is told nothing more.
+  //
+  // A replacement keeps its own "Replacement delivered" either way.
+  completedOrderEmail: z.enum(['completed', 'delivered']).default('completed'),
+
   // Customer cancel and return requests.
   //
   // Both default ON: a shopper who cannot ask has to email instead, and that

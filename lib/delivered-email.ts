@@ -11,7 +11,10 @@ import { orderItemEmailMedia } from '@/modules/shop/lib/order-item-email-media'
 import { formatDeliveredDay } from '@/modules/shop/lib/order-display'
 import { customerReferenceVars } from '@/modules/shop/lib/email'
 import { getSiteTimezone } from '@/lib/config/timezone.server'
-import type { ShpOrderStatus, ShpShipment, ShpShipmentWithItems } from '@/modules/shop/lib/types'
+import { unitsStillToCome } from '@/modules/shop/lib/delivered-told'
+import type { ShpOrderStatus, ShpShipmentWithItems } from '@/modules/shop/lib/types'
+
+export { unitsStillToCome }
 
 // "Part of your order has arrived" and "everything has arrived".
 //
@@ -30,8 +33,12 @@ import type { ShpOrderStatus, ShpShipment, ShpShipmentWithItems } from '@/module
 //   the instructions for what arrived.
 //
 // An order already marked complete before the last parcel landed has had its
-// "Order completed" email, so is not told again that it is done - only a
-// parcel still landing with more to follow gets its line.
+// completion email ("Order completed", or "Order delivered" on a shop set to
+// send that for a completion by hand - completedOrderEmail), so is not told
+// again that it is done - only a parcel still landing with more to follow gets
+// its line. The reverse holds too: an order this file has already told is not
+// told again when it is completed by hand (orderToldDelivered in
+// lib/delivered-told.ts).
 //
 // The claim is taken before the send and never given back, as every other
 // once-only email here does: a mail server refusing the message has not
@@ -41,25 +48,6 @@ import type { ShpOrderStatus, ShpShipment, ShpShipmentWithItems } from '@/module
 /** An order in one of these is told nothing about its deliveries. A delivered
  *  parcel on a cancelled or refunded order is a conversation for a person. */
 const NOT_TOLD: ReadonlySet<ShpOrderStatus> = new Set(['CANCELLED', 'REFUNDED'])
-
-/** Units of each order line not yet with the customer: never dispatched, plus
- *  dispatched in a parcel the courier has not called delivered. Lines with
- *  none left are absent. Pure, for the test. */
-export function unitsStillToCome(
-  lines: Array<{ orderItemId: string; outstandingQty: number }>,
-  shipments: Array<Pick<ShpShipment, 'deliveredAt'> & { items: Array<{ orderItemId: string; quantity: number }> }>,
-): Map<string, number> {
-  const left = new Map<string, number>()
-  const add = (id: string, qty: number) => {
-    if (qty > 0) left.set(id, (left.get(id) ?? 0) + qty)
-  }
-  for (const line of lines) add(line.orderItemId, line.outstandingQty)
-  for (const shipment of shipments) {
-    if (shipment.deliveredAt) continue
-    for (const item of shipment.items) add(item.orderItemId, item.quantity)
-  }
-  return left
-}
 
 /**
  * Tell the customer about every parcel on the order that has landed and not

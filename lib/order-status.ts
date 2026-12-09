@@ -6,7 +6,8 @@ import {
   releasePreOrderAllocationForOrder,
   updateOrderStatus,
 } from '@/modules/shop/lib/db/orders'
-import { createShipment, getOrderDispatchSummary, getShipmentsForOrder } from '@/modules/shop/lib/db/shipments'
+import { allShipmentsDelivered, createShipment, getOrderDispatchSummary, getShipmentsForOrder } from '@/modules/shop/lib/db/shipments'
+import { orderToldDelivered } from '@/modules/shop/lib/delivered-told'
 import { getShopConfigCached, type ShpConfig } from '@/modules/shop/lib/config'
 import { notifyOrderCustomer } from '@/modules/shop/lib/order-notify'
 import { notifyOrderCompleted } from '@/modules/shop/lib/order-completed-hooks'
@@ -188,6 +189,23 @@ export async function orderStatusEmailVars(
   }
 }
 
+const NO_DELIVERY_VARS: Record<string, string> = { deliveredOn: '', hasDeliveredOn: 'false', signedBy: '', hasSignedBy: 'false' }
+
+/**
+ * When the courier says it landed, and who took it in.
+ *
+ * The wording reads "the last of it on {{deliveredOn}}", which is only true
+ * once every parcel has landed. The courier's completion guarantees that; a
+ * completion by hand does not - it can come before any parcel is in, or with
+ * one in and two still on the van - so there the date and signature go only
+ * when every parcel is delivered, and otherwise the sentence drops out rather
+ * than quoting an earlier parcel's day as the last.
+ */
+async function deliveryVars(order: ShpOrder, byHand: boolean): Promise<Record<string, string>> {
+  if (byHand && !await allShipmentsDelivered(order.id).catch(() => false)) return NO_DELIVERY_VARS
+  return replacementDeliveryVars(order)
+}
+
 export async function applyOrderStatusChange({ orderId, status, sendEmail, emailOnlyIfChanged, byHand, actorId, courierDelivered }: {
   orderId: string
   status: ShpOrderStatus
@@ -210,7 +228,9 @@ export async function applyOrderStatusChange({ orderId, status, sendEmail, email
    *  landed (lib/order-auto-complete.ts). A COMPLETED email then goes as
    *  ORDER_DELIVERED - "everything has been delivered" is the news, and the
    *  same moment must not send two emails. Same invoice, same instructions.
-   *  A replacement keeps its own REPLACEMENT_DELIVERED. */
+   *  A replacement keeps its own REPLACEMENT_DELIVERED. A shop can ask for
+   *  every other completion to send ORDER_DELIVERED too (completedOrderEmail
+   *  in lib/config.ts); without it they send STATUS_COMPLETED. */
   courierDelivered?: boolean
 }): Promise<ApplyOrderStatusResult> {
   const order = await getOrderById(orderId)
@@ -316,12 +336,31 @@ export async function applyOrderStatusChange({ orderId, status, sendEmail, email
   }
 
   if (sendEmail && (changed || !emailOnlyIfChanged)) {
+    // Any other completion - the owner picking Completed, mostly - on a shop
+    // that has asked for "Order delivered" to go then instead of "Order
+    // completed" (completedOrderEmail in lib/config.ts). Same email, same
+    // invoice, same instructions as the courier's own completion.
+    const deliveredByHand = order.kind !== 'REPLACEMENT'
+      && status === 'COMPLETED'
+      && !courierDelivered
+      && config.completedOrderEmail === 'delivered'
     const trigger = order.kind === 'REPLACEMENT'
       ? REPLACEMENT_STATUS_EMAIL_TRIGGER[status]
-      : courierDelivered && status === 'COMPLETED'
+      : (courierDelivered || deliveredByHand) && status === 'COMPLETED'
         ? 'ORDER_DELIVERED'
         : STATUS_EMAIL_TRIGGER[status]
-    if (trigger) {
+    // Never a second copy. An order lib/delivered-email.ts has already told
+    // (every parcel in while it sat on hold, say) is told nothing more when it
+    // is finished off. Only on the move itself: an owner re-sending the status
+    // to an order already completed gets the email because they asked for it,
+    // as every other re-send does.
+    const alreadyTold = deliveredByHand && changed && await orderToldDelivered(orderId).catch((err: unknown) => {
+      // Unreadable is treated as told: a missing email is a phone call, a
+      // duplicate invoice is a complaint.
+      console.error('[shop] could not read whether order', orderId, 'was told it was delivered', err)
+      return true
+    })
+    if (trigger && !alreadyTold) {
       // The invoice travels with the completion email, which is the one message
       // in the order's life a customer files rather than reads. It is looked up
       // after the block above rather than before, so an order invoiced on this
@@ -362,7 +401,7 @@ export async function applyOrderStatusChange({ orderId, status, sendEmail, email
           ...await parentOrderVars(order),
           // When the courier says it landed, and who took it in. Only worth the
           // read on the message that is about the delivery.
-          ...(trigger === 'REPLACEMENT_DELIVERED' || trigger === 'ORDER_DELIVERED' ? await replacementDeliveryVars(order) : {}),
+          ...(trigger === 'REPLACEMENT_DELIVERED' || trigger === 'ORDER_DELIVERED' ? await deliveryVars(order, deliveredByHand) : {}),
         },
         attachments.length ? { attachments } : undefined,
       )

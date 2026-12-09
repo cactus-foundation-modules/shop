@@ -1135,6 +1135,16 @@ export function ShopSettingsTab({ hostedSettingsPanels, hostedSettingsSlots }: M
               <option value="record-and-tell">Put it on the customer&apos;s order and tell the customer</option>
             </select>
           </div>
+          <div className="field">
+            <label>When you mark an order completed, email the customer <InfoTip>{config.completedOrderEmail === 'delivered' ? 'Your "Order delivered" email goes, with the invoice and any product instructions, exactly as when the courier\'s tracking finishes the order off. Handy if you have switched "Order completed" off and rely on the delivered emails. An order already told it has been delivered is not told again. Replacement parts keep their own "Replacement delivered" email.' : 'Your "Order completed" email goes, as it always has. Orders the courier\'s tracking finishes off still get "Order delivered", and replacement parts get "Replacement delivered".'}</InfoTip></label>
+            <select
+              value={config.completedOrderEmail}
+              onChange={(e) => set('completedOrderEmail', e.target.value as ShpConfig['completedOrderEmail'])}
+            >
+              <option value="completed">Order completed</option>
+              <option value="delivered">Order delivered</option>
+            </select>
+          </div>
           </div>
           {/* Rendered by the core config page, so shop hands it the space and
               asks nothing else about it. Its own fetch, its own save, its own
