@@ -70,7 +70,7 @@ describe('Order workspace', () => {
     expect(panel('overview').hidden).toBe(false)
     expect(panel('overview').textContent).toContain('Supplier purchase orders')
     expect(panel('overview').textContent).toContain('Totals')
-    expect(panel('overview').textContent).not.toContain('Redelivery charge')
+    expect(panel('overview').textContent).not.toContain('Failed delivery charge')
     expect(panel('delivery').hidden).toBe(true)
     expect(host.querySelector('.sod-inspector')?.textContent).toContain('PO-123')
   })
@@ -98,7 +98,7 @@ describe('Order workspace', () => {
   it('surfaces an outstanding charge and takes staff straight to it', async () => {
     pending = true
     await render()
-    expect(host.textContent).toContain('A redelivery charge is awaiting payment')
+    expect(host.textContent).toContain('A failed delivery charge is awaiting payment')
     await click('Review charge')
     expect(panel('delivery').hidden).toBe(false)
     expect(panel('delivery').textContent).toContain('Record as paid')

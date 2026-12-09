@@ -1279,7 +1279,7 @@ export function OrderDetailScreen({ orderId, children, panels }: {
 
       {pendingCharge && (
         <p className="sox-notice sox-noprint">
-          A redelivery charge is awaiting payment.{' '}
+          A failed delivery charge is awaiting payment.{' '}
           <button type="button" className="sox-copy" onClick={() => setSection('delivery')}>Review charge</button>
         </p>
       )}

@@ -5,7 +5,7 @@ import { formatMoney } from '@/modules/shop/lib/money'
 import { useAlert, useConfirm } from '@/modules/shop/components/admin/dialogs'
 import type { ShpOrderCharge } from '@/modules/shop/lib/types'
 
-// The redelivery charge on this order, after a failed delivery.
+// The failed delivery charge on this order, after a failed delivery.
 //
 // Raising one puts the order on hold (unless told not to) and emails the
 // customer, whose own order page then offers to take the payment or to cancel
@@ -212,9 +212,9 @@ export function OrderChargesPanel({
   return (
     <section className="sox-card sox-noprint">
       <div className="sox-card-head">
-        <h2>Redelivery charge</h2>
+        <h2>Failed delivery charge</h2>
         {!pending && !mode && (
-          <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={openRaise}>Charge for redelivery</button>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={openRaise}>Charge for failed delivery</button>
         )}
       </div>
       <div className="sox-card-body" style={{ display: 'grid', gap: '0.75rem' }}>
@@ -290,7 +290,7 @@ export function OrderChargesPanel({
 
         {mode && (
           <div style={{ display: 'grid', gap: '0.625rem', fontSize: '0.8125rem' }}>
-            {mode.kind === 'edit' && <strong style={{ fontSize: '0.875rem' }}>Change the redelivery charge</strong>}
+            {mode.kind === 'edit' && <strong style={{ fontSize: '0.875rem' }}>Change the failed delivery charge</strong>}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 120px), 1fr))', gap: '0.5rem' }}>
               <label style={{ display: 'grid', gap: '0.25rem' }}>
                 Redelivery fee before {data.taxLabel} ({currencySymbol})

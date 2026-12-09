@@ -10,7 +10,7 @@ import { MAX_CHARGE_NET, suggestedChargeTaxRate } from '@/modules/shop/lib/order
 // Redelivery charges on one order, after a failed delivery. See
 // lib/order-charges.ts for what raising, changing, paying and cancelling each do.
 
-// GET - the charges this order has had, plus what the "charge for redelivery" form and
+// GET - the charges this order has had, plus what the "charge for failed delivery" form and
 // the pending charge's buttons need to say: the tax rate to start from, whether
 // the customer can pay online at all, and what cancelling would refund.
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
