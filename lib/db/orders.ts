@@ -849,6 +849,15 @@ const OPEN_ONLY_SQL = Prisma.sql`o."status" <> 'CANCELLED'`
 const UNCOMPLETE_SQL = Prisma.sql`o."status" NOT IN ('COMPLETED', 'CANCELLED', 'REFUNDED')`
 const UNPAID_SQL = Prisma.sql`o."payment_status" IN ('PENDING', 'AWAITING_CONFIRMATION')`
 
+// "Dispatched" on the list means goods have gone out, not only that someone set
+// the order to SHIPPED. An order with some of its units sent and the rest still
+// to go keeps whatever status it had (PROCESSING, PREPARING, ON_HOLD...) because
+// recording a parcel never moves the status on, so filtering on the stored
+// status alone hid every part-dispatched order from the tab. It joins the list
+// here, unless it is finished with: a completed, cancelled or refunded order
+// belongs on its own tab whatever its parcels say.
+const SHIPPED_STATUS_SQL = Prisma.sql`(o."status" = 'SHIPPED' OR (o."status" NOT IN ('COMPLETED', 'CANCELLED', 'REFUNDED') AND ${FULFILMENT_CONDITION.PARTIAL}))`
+
 // The payment filters that a refund bears on, read as the money stands.
 //
 // payment_status now follows refunds (lib/payment-taken.ts), but an order
@@ -880,7 +889,8 @@ export async function listOrders(filter: ListOrdersFilter): Promise<{ orders: Sh
 
   const conditions: Prisma.Sql[] = []
   if (filter.status === 'UNCOMPLETE') conditions.push(UNCOMPLETE_SQL)
-  else if (filter.status) conditions.push(Prisma.sql`o."status" = ${filter.status}`)
+  else if (filter.status === 'SHIPPED') conditions.push(SHIPPED_STATUS_SQL)
+  else if (filter.status)conditions.push(Prisma.sql`o."status" = ${filter.status}`)
   if (filter.paymentStatus === 'UNPAID') conditions.push(UNPAID_SQL)
   else if (filter.paymentStatus) {
     conditions.push(PAYMENT_FILTER_SQL[filter.paymentStatus] ?? Prisma.sql`o."payment_status" = ${filter.paymentStatus}`)
