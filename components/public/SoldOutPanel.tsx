@@ -10,13 +10,13 @@
 // component, so the wording and the date rule are the same everywhere. The view
 // comes from lib/sold-out.ts, worked out on the server from the shop's settings.
 
-import { useId, useState, useSyncExternalStore } from 'react'
+import { useId, useRef, useState, useSyncExternalStore } from 'react'
 import { restockSentence, type SoldOutView } from '@/modules/shop/lib/sold-out'
 
 const CSS = `
 .ssop{margin-top:22px;display:grid;gap:10px}
 .ssop-h{margin:0;font-weight:600;color:var(--color-text-muted)}
-.ssop-date{margin:0;font-weight:600;color:var(--color-fg)}
+.ssop-date{color:var(--color-fg)}
 .ssop-p{margin:0;font-size:14px;color:var(--color-text-muted)}
 .ssop-row{display:flex;gap:10px;flex-wrap:wrap}
 .ssop-input{flex:1;min-width:200px;height:52px;padding:0 18px;border-radius:9999px;border:1px solid var(--color-border);background:var(--color-surface);color:var(--color-fg);font:inherit;font-size:16px}
@@ -25,6 +25,10 @@ const CSS = `
 .ssop-btn:disabled{opacity:.6;cursor:not-allowed}
 .ssop-ok{margin:0;font-size:14px;color:var(--color-success)}
 .ssop-err{margin:0;font-size:14px;color:var(--color-danger)}
+.ssop-dlg{width:min(420px,calc(100vw - 32px));padding:24px;border:1px solid var(--color-border);border-radius:16px;background:var(--color-surface);color:var(--color-text)}
+.ssop-dlg::backdrop{background:var(--color-overlay)}
+.ssop-dlg-msg{margin:0 0 20px;font-size:17px;line-height:1.5;font-weight:600}
+.ssop-dlg .ssop-btn{width:100%}
 `
 
 // The browser's own calendar day, to drop a date that went by while the page
@@ -53,6 +57,11 @@ export function SoldOutPanel({ view, productId, variantProductId, restockDate }:
   const today = useSyncExternalStore(noSubscribe, localToday, () => view.today)
   const [email, setEmail] = useState('')
   const [status, setStatus] = useState<'idle' | 'submitting' | 'submitted' | 'error'>('idle')
+  // The thank-you opens as a modal: a line of text where the form was is easy to
+  // miss on a long product page, and the shopper should know it went through.
+  // The browser's own modal dialog - it sits above the sticky header and any
+  // chat bubble, holds focus inside, and closes on Escape without help.
+  const thanksRef = useRef<HTMLDialogElement>(null)
 
   const dateLine = restockSentence({ ...view, today: today > view.today ? today : view.today }, restockDate)
 
@@ -67,6 +76,7 @@ export function SoldOutPanel({ view, productId, variantProductId, restockDate }:
         body: JSON.stringify({ productId, variantProductId: variantProductId ?? null, email: email.trim() }),
       })
       setStatus(res.ok ? 'submitted' : 'error')
+      if (res.ok) thanksRef.current?.showModal()
     } catch {
       setStatus('error')
     }
@@ -75,8 +85,27 @@ export function SoldOutPanel({ view, productId, variantProductId, restockDate }:
   return (
     <div className="ssop">
       <style dangerouslySetInnerHTML={{ __html: CSS }} />
-      <p className="ssop-h">{view.heading}</p>
-      {dateLine && <p className="ssop-date">{dateLine}</p>}
+      {/* One line: "Out of stock: Expected back in stock on Tuesday the 15th of
+          December". A heading the owner already ended with a colon keeps just
+          the one. */}
+      <p className="ssop-h">
+        {dateLine ? view.heading.replace(/\s*:\s*$/, '') : view.heading}
+        {dateLine && <>: <span className="ssop-date">{dateLine}</span></>}
+      </p>
+      {view.signup && (
+        <dialog
+          ref={thanksRef}
+          className="ssop-dlg"
+          aria-labelledby={`${inputId}-thanks`}
+          // A click on the dimmed page around the box lands on the dialog itself.
+          onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close() }}
+        >
+          <p id={`${inputId}-thanks`} className="ssop-dlg-msg">{view.thanks}</p>
+          <form method="dialog">
+            <button type="submit" className="ssop-btn" autoFocus>Close</button>
+          </form>
+        </dialog>
+      )}
       {view.signup && (status === 'submitted' ? (
         <p className="ssop-ok" role="status">{view.thanks}</p>
       ) : (
