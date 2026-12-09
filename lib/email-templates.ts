@@ -374,7 +374,7 @@ export const shopEmailTemplates: EmailTemplateDef[] = [
     transactional: false,
   },
   {
-    // A redelivery fee raised on an order after a failed delivery, and the two
+    // A failed delivery charge raised on an order after a failed delivery, and the two
     // ways out of it: pay it, or cancel and be refunded less the fee (owed
     // either way - the attempt has happened) and any cancellation charge. See
     // lib/order-charges.ts. Also sent when staff change the fee and choose to
@@ -382,16 +382,16 @@ export const shopEmailTemplates: EmailTemplateDef[] = [
     // send time, and the whole cancel paragraph drops out where the order has
     // nothing left to refund.
     key: 'shop.charge-raised',
-    label: 'Redelivery fee to pay',
+    label: 'Failed delivery charge to pay',
     subject: '{{chargeReason}} to pay on your order {{orderNumber}}',
     bodyHtml:
-      '<p>Hi {{customerName}},</p><p>We tried to deliver your order <strong>{{orderNumber}}</strong>, but could not. The courier charges us for another attempt, so there is a redelivery fee to pay: <strong>{{chargeTotal}}</strong>{{#if hasChargeTax}} ({{chargeNet}} plus {{chargeTax}} {{taxLabel}}){{/if}}.</p>{{#if hasChargeNote}}<p>{{chargeNote}}</p>{{/if}}{{#if isOnHold}}<p>We have put your order on hold until it is sorted.</p>{{/if}}{{#if hasChargeUrl}}<p><a href="{{chargeUrl}}">Pay it from your order page</a></p>{{/if}}{{#if canCancel}}<p>If you would rather not go ahead, you can cancel the order from the same page instead. The first delivery attempt has already been made, and the courier has charged us for it, so the {{chargeTotal}} redelivery fee is still due if you cancel.{{/if}}{{#if canCancelWithCharge}} There is also a {{cancellationTotal}} cancellation charge.{{/if}}{{#if canCancelWithChargeNote}} {{cancellationNote}}{{/if}}{{#if canCancel}} We would refund {{cancelRefund}}: the {{paidAmount}} you paid, less {{keptTotal}}.</p>{{/if}}<p>Any questions, just reply to this email - {{shopName}}.</p>',
+      '<p>Hi {{customerName}},</p><p>We tried to deliver your order <strong>{{orderNumber}}</strong>, but could not. The courier charges us for another attempt, so there is a failed delivery charge to pay: <strong>{{chargeTotal}}</strong>{{#if hasChargeTax}} ({{chargeNet}} plus {{chargeTax}} {{taxLabel}}){{/if}}.</p>{{#if hasChargeNote}}<p>{{chargeNote}}</p>{{/if}}{{#if isOnHold}}<p>We have put your order on hold until it is sorted.</p>{{/if}}{{#if hasChargeUrl}}<p><a href="{{chargeUrl}}">Pay it from your order page</a></p>{{/if}}{{#if canCancel}}<p>If you would rather not go ahead, you can cancel the order from the same page instead. The first delivery attempt has already been made, and the courier has charged us for it, so the {{chargeTotal}} failed delivery charge is still due if you cancel.{{/if}}{{#if canCancelWithCharge}} There is also a {{cancellationTotal}} cancellation charge.{{/if}}{{#if canCancelWithChargeNote}} {{cancellationNote}}{{/if}}{{#if canCancel}} We would refund {{cancelRefund}}: the {{paidAmount}} you paid, less {{keptTotal}}.</p>{{/if}}<p>Any questions, just reply to this email - {{shopName}}.</p>',
     mergeTags: ['customerName', 'orderNumber', 'chargeReason', 'chargeNote', 'hasChargeNote', 'chargeNet', 'chargeTax', 'chargeTotal', 'hasChargeTax', 'cancellationTotal', 'hasCancellationCharge', 'cancellationNote', 'hasCancellationNote', 'keptTotal', 'taxLabel', 'chargeUrl', 'hasChargeUrl', 'isOnHold', 'canCancel', 'canCancelWithCharge', 'canCancelWithChargeNote', 'cancelRefund', 'paidAmount', 'shopName', 'orderUrl', 'hasOrderUrl'],
     transactional: false,
   },
   {
     key: 'shop.charge-paid',
-    label: 'Redelivery fee paid',
+    label: 'Failed delivery charge paid',
     subject: 'Thank you - {{chargeReason}} paid on order {{orderNumber}}',
     bodyHtml:
       '<p>Hi {{customerName}},</p><p>Thank you - we have received {{chargeTotal}} for the {{chargeReason}} on your order <strong>{{orderNumber}}</strong>.</p><p>Your order is moving again, and we will be in touch to book the delivery.</p><p>{{shopName}}</p>{{#if hasOrderUrl}}<p>Keep track of your order at <a href="{{orderUrl}}">{{orderUrl}}</a></p>{{/if}}',
@@ -400,19 +400,19 @@ export const shopEmailTemplates: EmailTemplateDef[] = [
   },
   {
     key: 'shop.charge-order-cancelled',
-    label: 'Order cancelled instead of paying the redelivery fee',
+    label: 'Order cancelled instead of paying the failed delivery charge',
     subject: 'Your order {{orderNumber}} has been cancelled',
     bodyHtml:
-      '<p>Hi {{customerName}},</p><p>As you asked, we have cancelled your order <strong>{{orderNumber}}</strong>.</p><p>We are refunding <strong>{{refundAmount}}</strong>. That is the {{paidAmount}} you paid, less the {{chargeTotal}} redelivery fee for the delivery attempt already made{{#if hasCancellationCharge}} and the {{cancellationTotal}} cancellation charge{{/if}}.{{#if hasCancellationNote}} {{cancellationNote}}{{/if}} Refunds usually take a few working days to reach you.</p><p>Sorry it did not work out this time - {{shopName}}.</p>',
+      '<p>Hi {{customerName}},</p><p>As you asked, we have cancelled your order <strong>{{orderNumber}}</strong>.</p><p>We are refunding <strong>{{refundAmount}}</strong>. That is the {{paidAmount}} you paid, less the {{chargeTotal}} failed delivery charge for the delivery attempt already made{{#if hasCancellationCharge}} and the {{cancellationTotal}} cancellation charge{{/if}}.{{#if hasCancellationNote}} {{cancellationNote}}{{/if}} Refunds usually take a few working days to reach you.</p><p>Sorry it did not work out this time - {{shopName}}.</p>',
     mergeTags: ['customerName', 'orderNumber', 'chargeReason', 'chargeNote', 'hasChargeNote', 'chargeNet', 'chargeTax', 'chargeTotal', 'hasChargeTax', 'cancellationTotal', 'hasCancellationCharge', 'cancellationNote', 'hasCancellationNote', 'keptTotal', 'taxLabel', 'refundAmount', 'paidAmount', 'shopName', 'orderUrl', 'hasOrderUrl'],
     transactional: false,
   },
   {
-    // The owner's alert when the customer settles a redelivery fee themselves,
+    // The owner's alert when the customer settles a failed delivery charge themselves,
     // either way. {{chargeOutcome}} is the rest of the sentence, and says what
     // is left for the owner to do.
     key: 'shop.admin-charge-update',
-    label: 'Redelivery fee settled by the customer (admin alert)',
+    label: 'Failed delivery charge settled by the customer (admin alert)',
     subject: '{{orderNumber}}: {{chargeReason}} settled by the customer',
     bodyHtml:
       '<p>{{customerName}} ({{customerEmail}}) has {{chargeOutcome}}</p><p>Order <strong>{{orderNumber}}</strong>, {{chargeReason}} of {{chargeTotal}}.</p>{{#if hasAdminOrderUrl}}<p><a href="{{adminOrderUrl}}">Open the order</a></p>{{/if}}',

@@ -142,7 +142,7 @@ export function OrderChargesPanel({
 
   async function save() {
     if (!mode) return
-    if (!(netNumber > 0)) { await alert(`Enter the redelivery fee, before ${data?.taxLabel ?? 'tax'}.`); return }
+    if (!(netNumber > 0)) { await alert(`Enter the failed delivery charge, before ${data?.taxLabel ?? 'tax'}.`); return }
     if (!Number.isFinite(cancellationNumber) || cancellationNumber < 0) { await alert('The cancellation charge must be nothing, or an amount.'); return }
     if (!ratesOk || rateNumber < 0 || rateNumber > 100) { await alert('The tax rate must be between 0 and 100.'); return }
     const figures = {
@@ -171,14 +171,14 @@ export function OrderChargesPanel({
     const total = money(charge.total)
     if (action === 'waive') {
       if (!(await confirm({
-        title: 'Waive the redelivery fee?',
+        title: 'Waive the failed delivery charge?',
         message: `The customer will no longer be asked for the ${total}${charge.heldFromStatus ? ', and the order comes off hold' : ''}. They are not emailed.`,
         confirmLabel: 'Waive it',
       }))) return
     }
     if (action === 'mark-paid') {
       if (!(await confirm({
-        title: 'Record the redelivery fee as paid?',
+        title: 'Record the failed delivery charge as paid?',
         message: `For a ${total} payment taken some other way - over the phone, say. Nothing is charged from here. The customer is emailed a receipt${charge.heldFromStatus ? ' and the order comes off hold' : ''}.`,
         confirmLabel: 'Record as paid',
       }))) return
@@ -200,7 +200,7 @@ export function OrderChargesPanel({
     )
   }
 
-  /** "the £48.00 redelivery fee and the £30.00 cancellation charge" */
+  /** "the £48.00 failed delivery charge and the £30.00 cancellation charge" */
   function keptWords(charge: ShpOrderCharge): string {
     const fee = `the ${money(charge.total)} ${charge.reason.toLowerCase()}`
     return Number(charge.cancellationTotal) > 0 ? `${fee} and the ${money(charge.cancellationTotal)} cancellation charge` : fee
@@ -220,8 +220,8 @@ export function OrderChargesPanel({
       <div className="sox-card-body" style={{ display: 'grid', gap: '0.75rem' }}>
         {data.charges.length === 0 && !mode && (
           <p className="sox-muted" style={{ margin: 0, fontSize: '0.8125rem' }}>
-            For a delivery that failed because nobody was in. The customer can pay the redelivery fee from their order
-            page to have it sent again, or cancel instead - in which case the fee for the failed attempt is still kept,
+            For a delivery that failed because nobody was in. The customer can pay the failed delivery charge from their order
+            page to have it sent again, or cancel instead - in which case the charge for the failed attempt is still kept,
             plus any cancellation charge you set.
           </p>
         )}
@@ -247,7 +247,7 @@ export function OrderChargesPanel({
             {Number(charge.cancellationTotal) > 0 && (
               <p className="sox-muted" style={{ margin: 0, fontSize: '0.75rem' }}>
                 Cancellation charge {money(charge.cancellationTotal)} ({taxText(charge.cancellationNet, charge.cancellationTax, charge.taxRate)})
-                {charge.status === 'KEPT' ? ', kept with the fee.' : ', kept on top of the fee only if they cancel.'}
+                {charge.status === 'KEPT' ? ', kept with the failed delivery charge.' : ', kept on top of the failed delivery charge only if they cancel.'}
               </p>
             )}
             {Number(charge.cancellationTotal) > 0 && charge.cancellationNote && (
@@ -293,7 +293,7 @@ export function OrderChargesPanel({
             {mode.kind === 'edit' && <strong style={{ fontSize: '0.875rem' }}>Change the failed delivery charge</strong>}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 120px), 1fr))', gap: '0.5rem' }}>
               <label style={{ display: 'grid', gap: '0.25rem' }}>
-                Redelivery fee before {data.taxLabel} ({currencySymbol})
+                Failed delivery charge before {data.taxLabel} ({currencySymbol})
                 <input className="sox-input" inputMode="decimal" value={net} placeholder="40.00" onChange={(e) => setNet(e.target.value)} />
               </label>
               <label style={{ display: 'grid', gap: '0.25rem' }}>
@@ -305,7 +305,7 @@ export function OrderChargesPanel({
               Cancellation charge before {data.taxLabel} ({currencySymbol}, optional)
               <input className="sox-input" inputMode="decimal" value={cancellationNet} placeholder="0.00" onChange={(e) => setCancellationNet(e.target.value)} />
               <span className="sox-muted" style={{ fontSize: '0.75rem' }}>
-                Kept on top of the redelivery fee, and only if they cancel instead of paying. Leave empty for none.
+                Kept on top of the failed delivery charge, and only if they cancel instead of paying. Leave empty for none.
               </span>
             </label>
             {cancellationNumber > 0 && (
@@ -326,7 +326,7 @@ export function OrderChargesPanel({
                 To have it delivered again, the customer pays <strong>{money(previewFee.total)}</strong>
                 {previewFee.tax > 0 ? ` (${money(netNumber)} + ${money(previewFee.tax)} ${data.taxLabel})` : ''}.
                 {' '}If they cancel instead, <strong>{money(previewFee.total + previewCancellation.total)}</strong> is kept back:
-                the {money(previewFee.total)} redelivery fee for the failed attempt
+                the {money(previewFee.total)} failed delivery charge
                 {cancellationNumber > 0 ? `, plus the ${money(previewCancellation.total)} cancellation charge` : ''}.
               </p>
             )}

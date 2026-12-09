@@ -63,10 +63,10 @@ export type ChargeOutcome =
  *  id, so the order screen names it (see the admin order route). */
 export const CUSTOMER_REFUND_CREATED_BY = 'customer'
 
-/** What a redelivery charge is called, on the order page, in emails and on the
+/** What a failed delivery charge is called, on the order page, in emails and on the
  *  timeline. Stored on each row, so a charge raised before this was fixed keeps
  *  the words it was raised with. */
-export const REDELIVERY_REASON = 'Redelivery fee'
+export const REDELIVERY_REASON = 'Failed delivery charge'
 
 // An order that has already been called off has nothing left to charge for.
 const UNCHARGEABLE: ReadonlySet<ShpOrderStatus> = new Set<ShpOrderStatus>(['CANCELLED', 'REFUNDED'])
@@ -111,10 +111,12 @@ function chargeVars(charge: ShpOrderCharge, config: ShpConfig): Record<string, s
   }
 }
 
-/** "the £48.00 redelivery fee for the failed delivery and the £30.00
+/** "the £48.00 failed delivery charge and the £30.00
  *  cancellation charge" - what cancelling keeps back, for the timeline. */
 function keptWords(charge: ShpOrderCharge, symbol: string): string {
-  const fee = `the ${formatMoney(charge.total, symbol)} ${charge.reason.toLowerCase()} for the failed delivery`
+  // Rows raised before the rename say "Redelivery fee", which needs the reason spelt out.
+  const what = charge.reason.toLowerCase()
+  const fee = `the ${formatMoney(charge.total, symbol)} ${what}${what.includes('failed delivery') ? '' : ' for the failed delivery'}`
   return Number(charge.cancellationTotal) > 0
     ? `${fee} and the ${formatMoney(charge.cancellationTotal, symbol)} cancellation charge`
     : fee
@@ -245,7 +247,7 @@ export async function raiseOrderCharge(input: RaiseChargeInput): Promise<ChargeO
   return { ok: true, charge }
 }
 
-/** "There is a redelivery fee to pay on your order." Also what staff resend
+/** "There is a failed delivery charge to pay on your order." Also what staff resend
  *  from the order screen, and what a changed fee sends when staff choose to
  *  tell the customer. The cancellation figure is worked out at send time, so
  *  the email promises what the page will actually do. */

@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 
-// The other way out of a redelivery fee: cancel the order, and be refunded what
+// The other way out of a failed delivery charge: cancel the order, and be refunded what
 // was paid less the fee (owed either way - the failed attempt has happened) and
 // any cancellation charge. Money moves the moment it is confirmed, so it asks
 // twice, in words that say exactly what will happen - the refund figure is the
@@ -17,7 +17,7 @@ export function ChargeCancelOrderButton({
   chargeId: string
   /** What would come back, already formatted. */
   refund: string
-  /** What is kept back, in words: "the £48.00 redelivery fee and the £30.00
+  /** What is kept back, in words: "the £48.00 failed delivery charge and the £30.00
    *  cancellation charge". */
   keeping: string
 }) {

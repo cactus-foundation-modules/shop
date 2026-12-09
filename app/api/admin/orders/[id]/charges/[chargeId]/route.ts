@@ -21,7 +21,7 @@ const Body = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('edit'),
     note: z.string().trim().max(2000, 'Keep the note under 2000 characters.').nullable().optional(),
-    netAmount: z.number().positive('Enter the redelivery fee.').max(MAX_CHARGE_NET),
+    netAmount: z.number().positive('Enter the failed delivery charge.').max(MAX_CHARGE_NET),
     cancellationNet: z.number().min(0, 'The cancellation charge must be nothing, or an amount.').max(MAX_CHARGE_NET),
     cancellationNote: z.string().trim().max(2000, 'Keep the cancellation charge explanation under 2000 characters.').nullable().optional(),
     taxRate: z.number().min(0).max(100),

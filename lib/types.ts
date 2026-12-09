@@ -721,7 +721,7 @@ export type ShpOrderChargeStatus = 'PENDING' | 'PAID' | 'KEPT' | 'WAIVED' | 'REP
 export type ShpOrderCharge = {
   id: string
   orderId: string
-  /** What it is for, in the customer's words: "Redelivery fee". */
+  /** What it is for, in the customer's words: "Failed delivery charge". */
   reason: string
   /** A longer explanation for the customer, where the owner wrote one. */
   note: string | null
