@@ -258,6 +258,15 @@ suite('audit fixes, against a real database', () => {
 
     const list = await bis.listSubscriptions({ productId: 'p-list' })
     expect(list.total).toBe(2)
+    expect(list.waitingTotal).toBe(2)
+    expect(list.subscriptions.every((r) => r.productSlug === 'desk')).toBe(true)
+    await q(`UPDATE shp_back_in_stock_subscriptions SET notified_at = CURRENT_TIMESTAMP WHERE product_id = 'p-list' AND variant_product_id IS NULL`)
+    const waiting = await bis.listSubscriptions({ productId: 'p-list', waiting: true })
+    expect([waiting.total, waiting.waitingTotal, waiting.subscriptions.length]).toEqual([1, 1, 1])
+    expect(waiting.subscriptions[0]?.variantName).toBe('Desk - 160cm / Walnut')
+    const everyone = await bis.listSubscriptions({})
+    expect(everyone.total).toBeGreaterThanOrEqual(2)
+    await q(`UPDATE shp_back_in_stock_subscriptions SET notified_at = NULL WHERE product_id = 'p-list'`)
     expect(list.subscriptions.map((r) => r.variantName).sort()).toEqual(['Desk - 160cm / Walnut', null].sort())
 
     // Due = target buyable again. Shop's own predicate, alias p = the target row.

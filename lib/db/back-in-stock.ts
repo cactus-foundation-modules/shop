@@ -115,24 +115,38 @@ export async function listDueBackInStockAlerts(inStockSql: Prisma.Sql, opts: { p
   }))
 }
 
-export type BackInStockListRow = ShpBackInStockSubscription & { productName: string | null; variantName: string | null }
+export type BackInStockListRow = ShpBackInStockSubscription & { productName: string | null; productSlug: string | null; variantName: string | null }
 
-export async function listSubscriptions(filter: { productId?: string; page?: number; perPage?: number }): Promise<{ subscriptions: BackInStockListRow[]; total: number }> {
+// `waiting` keeps only the people not yet emailed. `waitingTotal` counts those
+// for the same product filter whatever `waiting` says, for a count on a button.
+export async function listSubscriptions(filter: { productId?: string; waiting?: boolean; page?: number; perPage?: number }): Promise<{ subscriptions: BackInStockListRow[]; total: number; waitingTotal: number }> {
   const page = Math.max(1, Math.floor(Number(filter.page)) || 1)
   const perPage = Math.min(100, Math.max(1, Math.floor(Number(filter.perPage)) || 50))
   const offset = (page - 1) * perPage
-  const where = filter.productId ? Prisma.sql`WHERE s."product_id" = ${filter.productId}` : Prisma.empty
+  const byProduct = filter.productId ? Prisma.sql`s."product_id" = ${filter.productId}` : Prisma.sql`TRUE`
+  const where = filter.waiting
+    ? Prisma.sql`WHERE ${byProduct} AND s."notified_at" IS NULL`
+    : Prisma.sql`WHERE ${byProduct}`
   const rows = await prisma.$queryRaw<Record<string, unknown>[]>`
-    SELECT s.*, l."name" AS product_name, v."name" AS variant_name
+    SELECT s.*, l."name" AS product_name, l."slug" AS product_slug, v."name" AS variant_name
     FROM "shp_back_in_stock_subscriptions" s
     LEFT JOIN "shp_products" l ON l."id" = s."product_id"
     LEFT JOIN "shp_products" v ON v."id" = s."variant_product_id"
     ${where}
     ORDER BY s."created_at" DESC LIMIT ${perPage} OFFSET ${offset}
   `
-  const countRows = await prisma.$queryRaw<{ count: bigint }[]>`SELECT COUNT(*)::bigint AS count FROM "shp_back_in_stock_subscriptions" s ${where}`
+  const countRows = await prisma.$queryRaw<{ count: bigint; waiting: bigint }[]>`
+    SELECT COUNT(*) FILTER (WHERE ${filter.waiting ? Prisma.sql`s."notified_at" IS NULL` : Prisma.sql`TRUE`})::bigint AS count,
+           COUNT(*) FILTER (WHERE s."notified_at" IS NULL)::bigint AS waiting
+    FROM "shp_back_in_stock_subscriptions" s WHERE ${byProduct}`
   return {
-    subscriptions: rows.map((r) => ({ ...mapSub(r), productName: (r.product_name as string | null) ?? null, variantName: (r.variant_name as string | null) ?? null })),
+    subscriptions: rows.map((r) => ({
+      ...mapSub(r),
+      productName: (r.product_name as string | null) ?? null,
+      productSlug: (r.product_slug as string | null) ?? null,
+      variantName: (r.variant_name as string | null) ?? null,
+    })),
     total: Number(countRows[0]?.count ?? 0),
+    waitingTotal: Number(countRows[0]?.waiting ?? 0),
   }
 }

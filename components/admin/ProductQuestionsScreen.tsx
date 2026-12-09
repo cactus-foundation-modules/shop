@@ -5,6 +5,7 @@ import { useAdminPath } from '@/components/admin/AdminPathContext'
 import { useConfirm } from '@/modules/shop/components/admin/dialogs'
 import { useProductUrlStyle } from '@/modules/shop/components/admin/use-product-url-style'
 import { productHref } from '@/modules/shop/lib/product-url'
+import { BackInStockList } from '@/modules/shop/components/admin/BackInStockList'
 
 // The queue for "Ask a question" (migration 056): what shoppers have asked about
 // a product, and where it gets answered.
@@ -31,24 +32,33 @@ type Question = {
   createdAt: string
 }
 
-type Filter = 'PENDING' | 'ANSWERED' | 'REJECTED' | 'ALL'
+// BACK_IN_STOCK is not a question status: it swaps the list for the people
+// waiting on a sold-out product (BackInStockList). It lives here because both
+// are shoppers asking the shop for something from a product page, and one place
+// to look beats two.
+type Filter = 'PENDING' | 'ANSWERED' | 'REJECTED' | 'ALL' | 'BACK_IN_STOCK'
 
 const FILTERS: Array<{ key: Filter; label: string }> = [
   { key: 'PENDING', label: 'Waiting' },
   { key: 'ANSWERED', label: 'Answered' },
   { key: 'REJECTED', label: 'Binned' },
   { key: 'ALL', label: 'All' },
+  { key: 'BACK_IN_STOCK', label: 'Back in stock' },
 ]
 
 const dateFormat = (value: string) =>
   new Date(value).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
-export function ProductQuestionsScreen({ productId }: { productId?: string }) {
+export function ProductQuestionsScreen({ productId, initialFilter }: { productId?: string; initialFilter?: 'back-in-stock' }) {
   const adminPath = useAdminPath()
   const urlStyle = useProductUrlStyle()
   const [confirm, confirmDialog] = useConfirm()
 
-  const [filter, setFilter] = useState<Filter>('PENDING')
+  const [filter, setFilter] = useState<Filter>(initialFilter === 'back-in-stock' ? 'BACK_IN_STOCK' : 'PENDING')
+  // How many are still waiting for a back-in-stock email, for the count on that
+  // filter. Fetched once on its own so the count shows before the filter is
+  // opened; the list keeps it current once it is.
+  const [stockWaiting, setStockWaiting] = useState(0)
   const [questions, setQuestions] = useState<Question[]>([])
   const [pendingTotal, setPendingTotal] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -66,6 +76,7 @@ export function ProductQuestionsScreen({ productId }: { productId?: string }) {
   const loadSeq = useRef(0)
 
   const load = useCallback(async () => {
+    if (filter === 'BACK_IN_STOCK') return
     const seq = ++loadSeq.current
     const params = new URLSearchParams()
     if (filter !== 'ALL') params.set('status', filter)
@@ -86,6 +97,14 @@ export function ProductQuestionsScreen({ productId }: { productId?: string }) {
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- delegating to an async helper; every setState is after an await
   useEffect(() => { void load() }, [load])
+
+  useEffect(() => {
+    const params = new URLSearchParams({ waiting: '1' })
+    if (productId) params.set('productId', productId)
+    fetch(`/api/m/shop/admin/back-in-stock?${params}`)
+      .then(async (r) => { if (r.ok) setStockWaiting(((await r.json()) as { waitingTotal: number }).waitingTotal) })
+      .catch(() => {})
+  }, [productId])
 
   async function sendAnswer(question: Question) {
     if (!draft.trim() || busy) return
@@ -167,15 +186,19 @@ export function ProductQuestionsScreen({ productId }: { productId?: string }) {
           >
             {f.label}
             {f.key === 'PENDING' && pendingTotal > 0 ? ` (${pendingTotal})` : ''}
+            {f.key === 'BACK_IN_STOCK' && stockWaiting > 0 ? ` (${stockWaiting})` : ''}
           </button>
         ))}
         {productId && (
-          <a className="btn btn-ghost btn-sm" href={`/${adminPath}/m/shop/questions`}>
+          <a className="btn btn-ghost btn-sm" href={`/${adminPath}/m/shop/questions${filter === 'BACK_IN_STOCK' ? '?show=back-in-stock' : ''}`}>
             Showing one product only - show all
           </a>
         )}
       </div>
 
+      {filter === 'BACK_IN_STOCK' ? (
+        <BackInStockList productId={productId} onWaitingTotal={setStockWaiting} />
+      ) : (<>
       {error && <div className="alert alert-danger" style={{ marginBottom: '1rem' }}>{error}</div>}
 
       {loading ? (
@@ -278,6 +301,7 @@ export function ProductQuestionsScreen({ productId }: { productId?: string }) {
           ))}
         </div>
       )}
+      </>)}
     </div>
   )
 }

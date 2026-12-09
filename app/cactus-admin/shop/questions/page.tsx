@@ -7,13 +7,13 @@ import { resolveCatalogueNavTabs } from '@/modules/shop/lib/admin-nav'
 
 export const metadata = { title: 'Product questions — Admin' }
 
-export default async function ShopQuestionsPage({ searchParams }: { searchParams: Promise<{ productId?: string }> }) {
+export default async function ShopQuestionsPage({ searchParams }: { searchParams: Promise<{ productId?: string; show?: string }> }) {
   const user = await getSessionFromCookie()
   if (!user) return null
   const canAccess = await hasShopPermission(user, 'shop.products', { allowAccess: true })
   if (!canAccess) return <div className="alert alert-danger">You do not have permission to view the Shop catalogue.</div>
 
-  const [navTabs, config, { productId }] = await Promise.all([
+  const [navTabs, config, { productId, show }] = await Promise.all([
     resolveCatalogueNavTabs(user),
     getShopConfigCached(),
     searchParams,
@@ -32,7 +32,7 @@ export default async function ShopQuestionsPage({ searchParams }: { searchParams
           Shop settings &rarr; General &rarr; Product FAQs. Anything already asked is still below.
         </div>
       )}
-      <ProductQuestionsScreen productId={productId} />
+      <ProductQuestionsScreen productId={productId} initialFilter={show === 'back-in-stock' ? 'back-in-stock' : undefined} />
     </div>
   )
 }

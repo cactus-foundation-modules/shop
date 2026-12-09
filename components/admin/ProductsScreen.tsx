@@ -392,7 +392,7 @@ export function ProductsScreen({ toolbarExtras }: {
                     <td>{sb ? <span className={`badge ${sb.cls}`}>{sb.label}</span> : <span className="sps-muted">—</span>}</td>
                     <td>
                       {subs && subs.pending > 0
-                        ? <a className="sps-subs" href={`/${adminPath}/m/shop/back-in-stock?productId=${p.id}`}>{subs.pending} waiting</a>
+                        ? <a className="sps-subs" href={`/${adminPath}/m/shop/questions?show=back-in-stock&productId=${p.id}`}>{subs.pending} waiting</a>
                         : <span className="sps-muted">—</span>}
                     </td>
                     <td className="sps-actions">
