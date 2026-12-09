@@ -7,7 +7,7 @@ import {
   recordTrackingCheck,
 } from '@/modules/shop/lib/db/shipments'
 import { getSiteTimezone } from '@/lib/config/timezone.server'
-import { completeOrderIfEveryParcelArrived } from '@/modules/shop/lib/order-auto-complete'
+import { settleOrderAfterDelivery } from '@/modules/shop/lib/order-auto-complete'
 import { courierForShipment } from '@/modules/shop/lib/courier-faqs'
 import { courierIsPolled } from '@/modules/shop/lib/tracking/stage-meaning'
 import { readParcelTracking } from '@/modules/shop/lib/tracking/read-parcel'
@@ -127,7 +127,7 @@ async function handle(request: NextRequest) {
   // left owing. The rules live in lib/order-auto-complete.ts, shared with the
   // customer's order page, which can learn of a delivery before this does.
   for (const orderId of ordersToReview) {
-    if (await completeOrderIfEveryParcelArrived(orderId)) outcome.completed += 1
+    if (await settleOrderAfterDelivery(orderId)) outcome.completed += 1
   }
 
   return NextResponse.json({ ok: true, ...outcome })

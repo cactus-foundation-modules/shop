@@ -188,7 +188,7 @@ export async function orderStatusEmailVars(
   }
 }
 
-export async function applyOrderStatusChange({ orderId, status, sendEmail, emailOnlyIfChanged, byHand, actorId }: {
+export async function applyOrderStatusChange({ orderId, status, sendEmail, emailOnlyIfChanged, byHand, actorId, courierDelivered }: {
   orderId: string
   status: ShpOrderStatus
   sendEmail?: boolean
@@ -206,6 +206,12 @@ export async function applyOrderStatusChange({ orderId, status, sendEmail, email
   byHand?: boolean
   /** Who pressed the button, for the activity line. Absent for the system. */
   actorId?: string | null
+  /** The courier's tracking finished this order off: the last parcel has just
+   *  landed (lib/order-auto-complete.ts). A COMPLETED email then goes as
+   *  ORDER_DELIVERED - "everything has been delivered" is the news, and the
+   *  same moment must not send two emails. Same invoice, same instructions.
+   *  A replacement keeps its own REPLACEMENT_DELIVERED. */
+  courierDelivered?: boolean
 }): Promise<ApplyOrderStatusResult> {
   const order = await getOrderById(orderId)
   if (!order) return { ok: false, status: 404, error: 'Order not found' }
@@ -312,7 +318,9 @@ export async function applyOrderStatusChange({ orderId, status, sendEmail, email
   if (sendEmail && (changed || !emailOnlyIfChanged)) {
     const trigger = order.kind === 'REPLACEMENT'
       ? REPLACEMENT_STATUS_EMAIL_TRIGGER[status]
-      : STATUS_EMAIL_TRIGGER[status]
+      : courierDelivered && status === 'COMPLETED'
+        ? 'ORDER_DELIVERED'
+        : STATUS_EMAIL_TRIGGER[status]
     if (trigger) {
       // The invoice travels with the completion email, which is the one message
       // in the order's life a customer files rather than reads. It is looked up
@@ -354,7 +362,7 @@ export async function applyOrderStatusChange({ orderId, status, sendEmail, email
           ...await parentOrderVars(order),
           // When the courier says it landed, and who took it in. Only worth the
           // read on the message that is about the delivery.
-          ...(trigger === 'REPLACEMENT_DELIVERED' ? await replacementDeliveryVars(order) : {}),
+          ...(trigger === 'REPLACEMENT_DELIVERED' || trigger === 'ORDER_DELIVERED' ? await replacementDeliveryVars(order) : {}),
         },
         attachments.length ? { attachments } : undefined,
       )

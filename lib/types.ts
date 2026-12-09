@@ -847,6 +847,10 @@ export type ShpShipment = {
   /** When the courier said it arrived. Not the same as the order being
    *  complete: another parcel may still be out. */
   deliveredAt: Date | null
+  /** When the customer was told this parcel had arrived (migration 085), or
+   *  that the whole order had. Set once by claimDeliveredNotifications and
+   *  never cleared. Optional so a parcel built by hand reads as untold. */
+  deliveredNotifiedAt?: Date | null
   /** The code out of a courier's follow-my-parcel link, where they issue one.
    *  A session key rather than an identifier: it unlocks the window, the stop
    *  number and the driver, and cannot be derived from a parcel number. */
@@ -1381,6 +1385,11 @@ export type ShpEmailTemplateTrigger =
   // STATUS_SHIPPED says the whole order is on its way, so it cannot stand in
   // for this one. See lib/shipment-email.ts.
   | 'PARTIAL_SHIPPED'
+  // Sent per parcel when the courier says it has arrived but more of the order
+  // is still to come (on its way, or not yet dispatched). ORDER_DELIVERED is
+  // the one for the moment the last of it lands, and on a courier-finished
+  // order it takes the place of STATUS_COMPLETED. See lib/delivered-email.ts.
+  | 'PARTIAL_DELIVERED' | 'ORDER_DELIVERED'
   // Sent when a courier's delivery window is written onto a parcel that
   // already went out - "your delivery is confirmed for Tuesday, between 10:00
   // and 13:00". A second, later moment than the dispatch note, and the only

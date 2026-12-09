@@ -324,6 +324,8 @@ const EMAIL_TRIGGER_LABEL: Record<string, string> = {
   STATUS_COMPLETED: 'Status update',
   STATUS_CANCELLED: 'Cancellation',
   PARTIAL_SHIPPED: 'Part dispatched',
+  PARTIAL_DELIVERED: 'Part delivered',
+  ORDER_DELIVERED: 'Delivered',
   ADMIN_NEW_ORDER: 'Your own new-order alert',
   MANUAL: 'Sent by you',
   REPLY_CATCHER: 'Reply',

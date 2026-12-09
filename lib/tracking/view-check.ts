@@ -1,7 +1,7 @@
 import { getSiteTimezone } from '@/lib/config/timezone.server'
 import { getShopConfigCached } from '@/modules/shop/lib/config'
 import { claimViewerTrackingCheck } from '@/modules/shop/lib/db/shipments'
-import { completeOrderIfEveryParcelArrived } from '@/modules/shop/lib/order-auto-complete'
+import { settleOrderAfterDelivery } from '@/modules/shop/lib/order-auto-complete'
 import { courierForShipment } from '@/modules/shop/lib/courier-faqs'
 import { courierIsPolled } from '@/modules/shop/lib/tracking/stage-meaning'
 import { readParcelTracking } from '@/modules/shop/lib/tracking/read-parcel'
@@ -58,7 +58,7 @@ export async function checkParcelOnView(
     // Finished off here, as the live map does, so the reload lands on a
     // completed order. A failure is logged and left to the hourly job's
     // leftovers sweep - the delivery itself is already recorded.
-    await completeOrderIfEveryParcelArrived(order.id).catch((error: unknown) => {
+    await settleOrderAfterDelivery(order.id).catch((error: unknown) => {
       console.error('[shop] could not complete delivered order', order.id, error)
     })
   }

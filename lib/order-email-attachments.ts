@@ -37,6 +37,9 @@ export type OrderEmailAttachmentsRequest = {
    * files an owner attaches live on the listing they edit - the parent - so a
    * provider looking only at the line's own product would find nothing.
    * De-duplicated, in order of first appearance on the order.
+   *
+   * On an email about one parcel (PARTIAL_DELIVERED) only that parcel's lines
+   * are counted, so the instructions that travel are for what arrived.
    */
   productIds: string[]
 }
@@ -74,8 +77,10 @@ const RESTING_VARS: Record<string, string> = {
  * as lib/db/slug-redirects.ts does, so a provider never has to know variations
  * exist. A shop without that module simply has no parents to add.
  */
-async function orderProductIds(orderId: string): Promise<string[]> {
-  const items = await getOrderItems(orderId)
+async function orderProductIds(orderId: string, onlyOrderItemIds?: string[]): Promise<string[]> {
+  const all = await getOrderItems(orderId)
+  const wanted = onlyOrderItemIds ? new Set(onlyOrderItemIds) : null
+  const items = wanted ? all.filter((i) => wanted.has(i.id)) : all
   const own = [...new Set(items.map((i) => i.productId).filter((id): id is string => Boolean(id)))]
   if (own.length === 0) return []
 
@@ -107,6 +112,8 @@ async function orderProductIds(orderId: string): Promise<string[]> {
 export async function gatherOrderEmailAttachments(
   trigger: ShpEmailTemplateTrigger,
   order: Pick<ShpOrder, 'id' | 'orderNumber'>,
+  /** Limit the products asked about to these order lines - one parcel's. */
+  onlyOrderItemIds?: string[],
 ): Promise<{ attachments: EmailAttachment[]; vars: Record<string, string> }> {
   const attachments: EmailAttachment[] = []
   const vars: Record<string, string> = { ...RESTING_VARS }
@@ -119,7 +126,7 @@ export async function gatherOrderEmailAttachments(
       trigger,
       orderId: order.id,
       orderNumber: order.orderNumber,
-      productIds: await orderProductIds(order.id),
+      productIds: await orderProductIds(order.id, onlyOrderItemIds),
     }
 
     for (const provide of providers) {

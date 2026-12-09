@@ -79,6 +79,8 @@ const DELIVERY_NEWS = [
 ] as const
 
 export function triggersReplacedBy(trigger: string): readonly string[] {
+  // "It has arrived" makes every unsent word about when it would arrive stale.
+  if (trigger === 'PARTIAL_DELIVERED') return [...DELIVERY_NEWS, trigger]
   return (DELIVERY_NEWS as readonly string[]).includes(trigger) ? DELIVERY_NEWS : [trigger]
 }
 

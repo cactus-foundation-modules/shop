@@ -26,7 +26,12 @@ vi.mock('@/modules/shop/lib/order-status', () => ({
   applyOrderStatusChange: (input: unknown) => applyOrderStatusChange(input),
 }))
 
-const { completeOrderIfEveryParcelArrived } = await import('@/modules/shop/lib/order-auto-complete')
+const notifyDeliveredParcels = vi.fn(async (_orderId: string, _opts: { completedNow: boolean }) => {})
+vi.mock('@/modules/shop/lib/delivered-email', () => ({
+  notifyDeliveredParcels: (orderId: string, opts: { completedNow: boolean }) => notifyDeliveredParcels(orderId, opts),
+}))
+
+const { completeOrderIfEveryParcelArrived, settleOrderAfterDelivery } = await import('@/modules/shop/lib/order-auto-complete')
 
 describe('completeOrderIfEveryParcelArrived', () => {
   beforeEach(() => {
@@ -44,6 +49,7 @@ describe('completeOrderIfEveryParcelArrived', () => {
       status: 'COMPLETED',
       sendEmail: true,
       emailOnlyIfChanged: true,
+      courierDelivered: true,
     })
   })
 
@@ -77,5 +83,34 @@ describe('completeOrderIfEveryParcelArrived', () => {
   it('reports false when another caller had already moved it', async () => {
     applyOrderStatusChange.mockImplementation(async () => ({ ok: true, changed: false }))
     await expect(completeOrderIfEveryParcelArrived('o1')).resolves.toBe(false)
+  })
+})
+
+describe('settleOrderAfterDelivery', () => {
+  beforeEach(() => {
+    state.status = 'SHIPPED'
+    state.everyParcelIn = true
+    state.fullyDispatched = true
+    applyOrderStatusChange.mockImplementation(async () => ({ ok: true, changed: true }))
+    notifyDeliveredParcels.mockReset()
+    notifyDeliveredParcels.mockImplementation(async () => {})
+  })
+
+  it('completes first, then tells the delivered-email step it did', async () => {
+    await expect(settleOrderAfterDelivery('o1')).resolves.toBe(true)
+    expect(notifyDeliveredParcels).toHaveBeenCalledWith('o1', { completedNow: true })
+  })
+
+  it('still sends parcel emails when the order stays open', async () => {
+    state.everyParcelIn = false
+    await expect(settleOrderAfterDelivery('o1')).resolves.toBe(false)
+    expect(notifyDeliveredParcels).toHaveBeenCalledWith('o1', { completedNow: false })
+  })
+
+  it('never lets a failed email undo the completion result', async () => {
+    notifyDeliveredParcels.mockImplementation(async () => { throw new Error('mail down') })
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await expect(settleOrderAfterDelivery('o1')).resolves.toBe(true)
+    err.mockRestore()
   })
 })

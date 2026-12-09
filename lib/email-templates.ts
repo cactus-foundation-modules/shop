@@ -161,6 +161,39 @@ export const shopEmailTemplates: EmailTemplateDef[] = [
     transactional: false,
   },
   {
+    // One parcel in, more of the order still to come - either on its way in
+    // another parcel or not yet dispatched. Sent once per parcel, off the
+    // courier's own tracking (lib/delivered-email.ts). The instructions it
+    // carries are for what was IN this parcel only; the all-delivered email
+    // carries the full set once the last of it lands.
+    key: 'shop.partial-delivered',
+    label: 'Part of an order delivered',
+    subject: 'Part of your order {{orderNumber}} has been delivered{{#if hasInstructions}} - instructions attached{{/if}}',
+    bodyHtml:
+      '<p>Hi {{customerName}},</p><p>Part of your order <strong>{{orderNumber}}</strong> has been delivered{{#if hasDeliveredOn}} on {{deliveredOn}}{{/if}}{{#if hasSignedBy}}, signed for by {{signedBy}}{{/if}}.</p><p><strong>Delivered:</strong></p>{{deliveredItems}}{{#if hasStillToCome}}<p><strong>Still to come:</strong></p>{{stillToComeItems}}<p>We will let you know as each of those arrives.</p>{{/if}}{{#if hasInstructions}}<p>We have attached the instructions for what has arrived, so they are to hand when you need them:</p>{{instructionsList}}{{/if}}{{#if hasReportIssueUrl}}<p>Something not right with it? <a href="{{reportIssueUrl}}">Tell us about it</a> and we will put it right.</p>{{/if}}<p>Thanks for shopping with {{shopName}}.</p>{{#if hasOrderUrl}}<p>Keep track of your order at <a href="{{orderUrl}}">{{orderUrl}}</a></p>{{/if}}',
+    mergeTags: ['customerName', 'orderNumber', 'deliveredItems', 'stillToComeItems', 'hasStillToCome', 'deliveredOn', 'hasDeliveredOn', 'signedBy', 'hasSignedBy', 'carrier', 'hasCarrier', 'trackingNumber', 'hasTracking', 'customerReference', 'customerReferenceLabel', 'shopName', 'orderUrl', 'hasOrderUrl', 'reportIssueUrl', 'hasReportIssueUrl', 'hasInstructions', 'hasNoInstructions', 'instructionsList'],
+    // Both item lists are the table lib/order-items-email.ts builds, every
+    // value escaped on the way in; instructionsList is built and escaped by
+    // the module that attached the files (shop.order-email-attachments).
+    rawTags: ['deliveredItems', 'stillToComeItems', 'instructionsList'],
+    transactional: false,
+  },
+  {
+    // The last of the order has arrived. On an order the courier finished off
+    // this goes INSTEAD of "Order completed" - same moment, one email - and so
+    // carries everything that one would have: the invoice, the instructions
+    // and the review flag. "Order completed" still goes when staff complete an
+    // order by hand. See completeOrderIfEveryParcelArrived.
+    key: 'shop.order-delivered',
+    label: 'Order delivered',
+    subject: 'Your order {{orderNumber}} has been delivered{{#if hasInstructions}} - instructions attached{{/if}}',
+    bodyHtml:
+      '<p>Hi {{customerName}},</p><p>Everything on your order <strong>{{orderNumber}}</strong> has now been delivered{{#if hasDeliveredOn}} - the last of it on {{deliveredOn}}{{/if}}{{#if hasSignedBy}}, signed for by {{signedBy}}{{/if}}. Thanks for shopping with us.</p>{{orderItems}}{{#if hasInstructions}}<p>We have attached the instructions for what you bought, so they are to hand when you need them:</p>{{instructionsList}}{{/if}}{{#if hasReportIssueUrl}}<p>Something not right with it? <a href="{{reportIssueUrl}}">Tell us about it</a> and we will put it right.</p>{{/if}}{{#if hasOrderUrl}}<p>Keep track of your order at <a href="{{orderUrl}}">{{orderUrl}}</a></p>{{/if}}',
+    mergeTags: ['customerName', 'orderNumber', 'orderItems', 'orderTotal', 'shippingAddress', 'deliveredOn', 'hasDeliveredOn', 'signedBy', 'hasSignedBy', 'customerReference', 'customerReferenceLabel', 'shopName', 'orderUrl', 'hasOrderUrl', 'reportIssueUrl', 'hasReportIssueUrl', 'hasReviewRequest', 'hasInstructions', 'hasNoInstructions', 'instructionsList'],
+    rawTags: ['orderItems', 'instructionsList'],
+    transactional: false,
+  },
+  {
     key: 'shop.status-cancelled',
     label: 'Order cancelled',
     subject: 'Your order {{orderNumber}} has been cancelled',
@@ -726,6 +759,8 @@ export const SHOP_TRIGGER_TO_TEMPLATE_KEY: Record<string, string> = {
   STATUS_COMPLETED: 'shop.status-completed',
   STATUS_CANCELLED: 'shop.status-cancelled',
   PARTIAL_SHIPPED: 'shop.partial-shipped',
+  PARTIAL_DELIVERED: 'shop.partial-delivered',
+  ORDER_DELIVERED: 'shop.order-delivered',
   DELIVERY_SLOT_CONFIRMED: 'shop.delivery-slot-confirmed',
   DELIVERY_DAY_BOOKED: 'shop.delivery-day-booked',
   DELIVERY_DAY_CHANGED: 'shop.delivery-day-changed',

@@ -1,6 +1,7 @@
 import { getOrderById } from '@/modules/shop/lib/db/orders'
 import { allShipmentsDelivered, getOrderDispatchSummary, orderHasQuietShipment } from '@/modules/shop/lib/db/shipments'
 import { applyOrderStatusChange } from '@/modules/shop/lib/order-status'
+import { notifyDeliveredParcels } from '@/modules/shop/lib/delivered-email'
 import type { ShpOrderStatus } from '@/modules/shop/lib/types'
 
 // Finishing an order off once the courier says the last of it has arrived.
@@ -62,10 +63,35 @@ export async function completeOrderIfEveryParcelArrived(orderId: string): Promis
     status: 'COMPLETED',
     sendEmail: !quiet,
     emailOnlyIfChanged: true,
+    // The email that goes is "Order delivered", not "Order completed": the
+    // news is that the last of it has arrived. See lib/delivered-email.ts.
+    courierDelivered: true,
   })
   if (!result.ok) {
     console.warn(`[shop] could not complete delivered order ${orderId}: ${result.error}`)
     return false
   }
   return result.changed
+}
+
+
+/**
+ * Everything that follows a parcel landing, in the right order: finish the
+ * order off if that was the last of it, then tell the customer about any
+ * parcel nobody has told them about yet.
+ *
+ * Completion goes first because, when it happens, its email IS the delivery
+ * email ("Order delivered", with the invoice and the instructions), and the
+ * parcels it covers are then stamped as told rather than each getting a
+ * "part of your order has arrived" of their own a second later.
+ *
+ * Never throws for the email half - the delivery is recorded either way.
+ * True when the order was completed by this call.
+ */
+export async function settleOrderAfterDelivery(orderId: string): Promise<boolean> {
+  const completed = await completeOrderIfEveryParcelArrived(orderId)
+  await notifyDeliveredParcels(orderId, { completedNow: completed }).catch((error: unknown) => {
+    console.error('[shop] could not send the delivered email for order', orderId, error)
+  })
+  return completed
 }

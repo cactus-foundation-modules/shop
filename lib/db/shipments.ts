@@ -70,6 +70,8 @@ function mapShipment(r: Record<string, unknown>): ShpShipment {
     trackingStageAt: (r.tracking_stage_at as Date | null) ?? null,
     trackingCheckedAt: (r.tracking_checked_at as Date | null) ?? null,
     deliveredAt: (r.delivered_at as Date | null) ?? null,
+    // Migration 085.
+    deliveredNotifiedAt: (r.delivered_notified_at as Date | null) ?? null,
     trackingShortCode: (r.tracking_short_code as string | null) ?? null,
     // jsonb comes back as a parsed value, and one written by an older build
     // could be anything at all - so it is checked rather than cast. A row that
@@ -822,6 +824,37 @@ export async function claimFailedDeliveryNotification(shipmentId: string): Promi
     WHERE "id" = ${shipmentId} AND "failed_notified_at" IS NULL AND "delivered_at" IS NULL
   `
   return claimed > 0
+}
+
+/**
+ * Claim the right to tell the customer these parcels have arrived.
+ *
+ * Returns the ids actually claimed, each at most once ever: the stamp is set by
+ * the statement that reads it, so the hourly job and a watched order page
+ * reading the same delivery together cannot both send it. Only a parcel the
+ * courier has called delivered in the last few days can be claimed - a parcel
+ * that landed weeks ago and was never told (an install that predates migration
+ * 085 and somehow missed its backfill) is not news, and must never set off a
+ * pile of "your order has arrived" emails for furniture already assembled.
+ *
+ * Never cleared, not even by reopenShipmentDelivery: a customer already told
+ * "it has arrived" is not told it again because a box turned out to be adrift.
+ * The order's own completion still sends the whole-order email once the last
+ * box is in.
+ */
+export async function claimDeliveredNotifications(orderId: string, shipmentIds: string[]): Promise<string[]> {
+  if (shipmentIds.length === 0) return []
+  const rows = await prisma.$queryRaw<{ id: string }[]>`
+    UPDATE "shp_shipments"
+    SET "delivered_notified_at" = CURRENT_TIMESTAMP, "updated_at" = CURRENT_TIMESTAMP
+    WHERE "order_id" = ${orderId}
+      AND "id" = ANY(${shipmentIds}::text[])
+      AND "delivered_notified_at" IS NULL
+      AND "delivered_at" IS NOT NULL
+      AND "delivered_at" > CURRENT_TIMESTAMP - INTERVAL '3 days'
+    RETURNING "id"
+  `
+  return rows.map((r) => r.id)
 }
 
 /**

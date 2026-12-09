@@ -1,7 +1,7 @@
 import { getSiteTimezone } from '@/lib/config/timezone.server'
 import { getShopConfigCached } from '@/modules/shop/lib/config'
 import { getShipmentForOrder, recordVehiclePosition } from '@/modules/shop/lib/db/shipments'
-import { completeOrderIfEveryParcelArrived } from '@/modules/shop/lib/order-auto-complete'
+import { settleOrderAfterDelivery } from '@/modules/shop/lib/order-auto-complete'
 import { courierForShipment } from '@/modules/shop/lib/courier-faqs'
 import { courierIsPolled, stageMeaning } from '@/modules/shop/lib/tracking/stage-meaning'
 import { readParcelTracking } from '@/modules/shop/lib/tracking/read-parcel'
@@ -80,7 +80,7 @@ export async function liveDeliveryAnswer(orderId: string, shipment: ShpShipment)
       // with a delivered parcel on it. A failure here is logged and nothing
       // more: the delivery is already recorded, and the hourly job's leftovers
       // sweep finishes the order off on its next run.
-      await completeOrderIfEveryParcelArrived(orderId).catch((error: unknown) => {
+      await settleOrderAfterDelivery(orderId).catch((error: unknown) => {
         console.error('[shop] could not complete delivered order', orderId, error)
       })
       return { ...base, arrived: true, refreshPage: true }
