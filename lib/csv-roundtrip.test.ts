@@ -193,6 +193,7 @@ describe('product CSV format coverage', () => {
       'pre_order_note', 'pre_order_max_quantity', 'related_mode', 'related_limit',
       'upsell_mode', 'upsell_limit', 'min_order_quantity', 'supplier_sku',
       'featured_hidden', 'order_size_deduction', 'returnable', 'non_returnable_reason',
+      'restock_expected_date',
     ]) {
       expect(CSV_COLUMNS).toContain(column)
     }

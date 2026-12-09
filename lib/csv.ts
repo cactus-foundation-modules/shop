@@ -48,6 +48,10 @@ export const CSV_COLUMNS = [
   // "nothing said" here too, so a sheet that has never heard of the column
   // leaves every product exactly as it is.
   'returns_discretionary',
+  // The day a sold-out product is due back, YYYY-MM-DD (15/12/2026 is read
+  // too). Appended for the same column-order reason as `sale_sku` above. Blank
+  // clears it.
+  'restock_expected_date',
 ] as const
 
 export type CsvColumn = (typeof CSV_COLUMNS)[number]
@@ -70,6 +74,7 @@ const OPTIONAL_CSV_COLUMNS: readonly CsvColumn[] = [
   'related_mode', 'related_limit', 'upsell_mode', 'upsell_limit',
   'supplier', 'sale_sku', 'min_order_quantity', 'supplier_sku', 'featured_hidden', 'order_size_deduction',
   'returnable', 'non_returnable_reason', 'returns_discretionary',
+  'restock_expected_date',
 ]
 
 // Columns whose values are numbers, not text. The CSV writer does not care (every
@@ -298,6 +303,7 @@ export const CSV_COLUMN_LABELS: Record<CsvColumn, string> = {
   returnable: 'Can be returned',
   non_returnable_reason: 'Why it cannot be returned',
   returns_discretionary: 'Returns are our decision',
+  restock_expected_date: 'Expected back in stock',
 }
 
 export type CsvColumnGroup = { label: string; columns: readonly CsvColumn[] }
@@ -305,7 +311,7 @@ export type CsvColumnGroup = { label: string; columns: readonly CsvColumn[] }
 export const CSV_COLUMN_GROUPS: readonly CsvColumnGroup[] = [
   { label: 'The basics', columns: ['sku', 'name', 'slug', 'type', 'status', 'barcode', 'supplier', 'supplier_sku', 'sale_sku'] },
   { label: 'Prices and VAT', columns: ['price', 'sale_price', 'retail_price', 'trade_price', 'cost_price', 'order_size_deduction', 'tax_class'] },
-  { label: 'Stock', columns: ['track_inventory', 'stock_count', 'low_stock_threshold', 'out_of_stock_behaviour', 'min_order_quantity'] },
+  { label: 'Stock', columns: ['track_inventory', 'stock_count', 'low_stock_threshold', 'out_of_stock_behaviour', 'min_order_quantity', 'restock_expected_date'] },
   { label: 'Catalogue', columns: ['categories', 'tags', 'collections', 'featured_hidden'] },
   { label: 'Returns', columns: ['returnable', 'returns_discretionary', 'non_returnable_reason'] },
   { label: 'Words and pictures', columns: ['description', 'short_description', 'image_urls', 'image_alt', 'meta_title', 'meta_description'] },

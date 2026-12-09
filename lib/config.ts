@@ -467,6 +467,23 @@ export const ShpConfigSchema = z.object({
   // Back-in-stock (addendum A)
   backInStockAccountPrompt: z.boolean().default(true),
 
+  // What the buy area turns into once something has sold out (lib/sold-out.ts).
+  // Both switches on by default: a shop that has gone to the trouble of typing
+  // a due date wants it seen, and an email box in the place the shopper was
+  // already looking catches the sale the "Out of stock" line used to lose.
+  // Neither does anything to a product that is not out of stock, and a product
+  // with no date set simply shows no date.
+  soldOutShowRestockDate: z.boolean().default(true),
+  soldOutSignupInBuyArea: z.boolean().default(true),
+  // The wording. Blank falls back to the default in lib/sold-out.ts, so an
+  // emptied box never leaves the panel saying nothing.
+  soldOutHeading: z.string().max(120).default('Out of stock'),
+  soldOutRestockText: z.string().max(200).default('Expected back in stock on {date}'),
+  soldOutSignupPrompt: z.string().max(300).default('Pop your email in and we’ll let you know when it’s back.'),
+  soldOutSignupPlaceholder: z.string().max(80).default('Your email'),
+  soldOutSignupButton: z.string().max(60).default('Notify me'),
+  soldOutSignupThanks: z.string().max(300).default('Thanks - we’ll email you the moment it’s back.'),
+
   // Pre-orders (addendum B)
   preOrderMixedCartBehaviour: z.enum(['HOLD_ALL', 'PROMPT_SPLIT']).default('HOLD_ALL'),
 

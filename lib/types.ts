@@ -179,6 +179,11 @@ export type ShpProduct = {
   preOrderNote: string | null
   preOrderMaxQuantity: number | null
   preOrderCount: number
+  // The day this is due back while it is sold out, as YYYY-MM-DD, or null when
+  // nobody has said. A calendar day, never a moment - see
+  // migrations/086_restock_expected_date.sql. Shown only while the product is
+  // out of stock and the day is still ahead (lib/sold-out.ts).
+  restockExpectedDate: string | null
   // The fewest of this the shop will sell in one go. Null - and any figure below
   // 1 - mean no minimum, which is all but every product. A shop-variations child
   // row carries its own and falls back to the parent's, so a minimum can be set
@@ -1485,6 +1490,9 @@ export type ShpEmailTemplateTrigger =
 export type ShpBackInStockSubscription = {
   id: string
   productId: string
+  // The variation asked about, where the listing has them. Null for an alert on
+  // the listing as a whole.
+  variantProductId: string | null
   email: string
   memberId: string | null
   notifiedAt: Date | null

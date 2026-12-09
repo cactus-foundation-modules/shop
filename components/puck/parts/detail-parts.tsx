@@ -1,4 +1,5 @@
 import { AddToCartButton } from '@/modules/shop/components/public/AddToCartButton'
+import { SoldOutPanel } from '@/modules/shop/components/public/SoldOutPanel'
 import { minOrderQuantity } from '@/modules/shop/lib/min-order'
 import { RETURNS_POLICY_LABEL, returnsPolicy, returnsPolicyNote, nonReturnableNote } from '@/modules/shop/lib/returnable'
 import { GalleryViewportFit } from '@/modules/shop/components/public/GalleryViewportFit'
@@ -1257,6 +1258,7 @@ export function ShopDetailAddToCartRsc(props: AddProps) {
             label={label}
             classNames={{ row: 'spd-buy-row', stepper: 'spd-stepper', add: 'spd-add', outOfStock: 'spd-oos', minQuantityNote: 'spd-minqty' }}
             minQuantity={minOrderQuantity(product.minOrderQuantity)}
+            soldOut={ctx.soldOut}
           />
         </div>
       </>
@@ -1267,7 +1269,9 @@ export function ShopDetailAddToCartRsc(props: AddProps) {
       <Style css={buyCss} />
       <div id="spd-buy" className="spd-buy-anchor">
         {outOfStock ? (
-          <p className="spd-oos">Out of stock</p>
+          // The heading, the day it is due back and the email alert, standing
+          // exactly where the stepper and the button would have been.
+          <SoldOutPanel view={ctx.soldOut} productId={product.id} restockDate={product.restockExpectedDate} />
         ) : (
           <AddToCartButton productId={product.id} label={label} showStepper={showStepper} minQuantity={minOrderQuantity(product.minOrderQuantity)} />
         )}

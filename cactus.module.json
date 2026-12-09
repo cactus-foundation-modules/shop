@@ -1,6 +1,6 @@
 {
   "name": "shop",
-  "version": "0.1.576",
+  "version": "0.1.577",
   "tablePrefix": "shp_",
   "notificationKinds": [
     {"id": "new-order", "label": "New orders", "description": "An order has been placed or is awaiting payment.", "dedupePrefix": "shop:order:"},
@@ -135,6 +135,10 @@
     {
       "path": "/api/m/shop/cron/thumb-top-up",
       "schedule": "20 3 * * *"
+    },
+    {
+      "path": "/api/m/shop/cron/back-in-stock",
+      "schedule": "10,40 * * * *"
     }
   ],
   "puckBlocks": [

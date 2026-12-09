@@ -235,6 +235,49 @@ suite('audit fixes, against a real database', () => {
     await products.releaseLowStockAlert('p-stock')
   })
 
+  it('restock dates and per-variation back-in-stock alerts', async () => {
+    const products = await import('@/modules/shop/lib/db/products')
+    // A DATE column, written as text and cast, read back as the same day.
+    const created = await products.createProduct({ name: 'Due chair', slug: 'due-chair', type: 'PHYSICAL', price: 10, status: 'ACTIVE', restockExpectedDate: '2026-12-15' })
+    expect((await products.getProductById(created.id))?.restockExpectedDate).toBe('2026-12-15')
+    await products.updateProduct(created.id, { restockExpectedDate: '2027-01-08' })
+    expect((await products.getProductById(created.id))?.restockExpectedDate).toBe('2027-01-08')
+    await products.updateProduct(created.id, { restockExpectedDate: null })
+    expect((await products.getProductById(created.id))?.restockExpectedDate).toBeNull()
+
+    // A listing with a sold-out child row standing in for a variation.
+    await q(`INSERT INTO "shp_products" ("id","name","slug","type","price","status","track_inventory","stock_count","out_of_stock_behaviour","catalogue_hidden")
+             VALUES ('p-list','Desk','desk','PHYSICAL','100.00','ACTIVE',false,NULL,'BLOCK',false),
+                    ('p-var','Desk - 160cm / Walnut','desk-160-walnut','PHYSICAL','100.00','ACTIVE',true,0,'BLOCK',true)`)
+    const bis = await import('@/modules/shop/lib/db/back-in-stock')
+    await bis.subscribeBackInStock('p-list', 'p-var', 'Sam@Example.com', null)
+    await bis.subscribeBackInStock('p-list', 'p-var', 'sam@example.com ', null) // same person, same variation
+    await bis.subscribeBackInStock('p-list', null, 'sam@example.com', null) // the listing as a whole is a different alert
+    await bis.subscribeBackInStock('p-list', null, 'sam@example.com', null)
+    expect((await q(`SELECT COUNT(*)::int AS n FROM shp_back_in_stock_subscriptions WHERE product_id='p-list'`))[0]!.n).toBe(2)
+
+    const list = await bis.listSubscriptions({ productId: 'p-list' })
+    expect(list.total).toBe(2)
+    expect(list.subscriptions.map((r) => r.variantName).sort()).toEqual(['Desk - 160cm / Walnut', null].sort())
+
+    // Due = target buyable again. Shop's own predicate, alias p = the target row.
+    const { Prisma } = await import('@prisma/client')
+    const { outOfStockSql } = await import('@/modules/shop/lib/stock-visibility')
+    const inStock = Prisma.sql`NOT ${await outOfStockSql()}`
+    const before = await bis.listDueBackInStockAlerts(inStock, { limit: 50 })
+    // The listing tracks nothing, so its own alert is due at once; the variation's is not.
+    expect(before.filter((a) => a.productId === 'p-list').map((a) => a.targetId)).toEqual(['p-list'])
+    await q(`UPDATE shp_products SET stock_count = 3 WHERE id = 'p-var'`)
+    const after = await bis.listDueBackInStockAlerts(inStock, { productId: 'p-var', limit: 50 })
+    expect(after.map((a) => [a.targetId, a.targetName, a.productSlug])).toEqual([['p-var', 'Desk - 160cm / Walnut', 'desk']])
+
+    // Unsubscribing by the signed target removes that alert only.
+    await bis.unsubscribeBackInStock('p-var', 'SAM@example.com')
+    expect((await q(`SELECT variant_product_id FROM shp_back_in_stock_subscriptions WHERE product_id='p-list'`)).map((r) => r.variant_product_id)).toEqual([null])
+    await bis.unsubscribeBackInStock('p-list', 'sam@example.com')
+    expect((await q(`SELECT COUNT(*)::int AS n FROM shp_back_in_stock_subscriptions WHERE product_id='p-list'`))[0]!.n).toBe(0)
+  })
+
   it('reserves and releases download slots atomically', async () => {
     await q(`INSERT INTO shp_digital_files (id, filename, url, size, mime_type) VALUES ('f-1','a.pdf','https://x/a.pdf',10,'application/pdf')`)
     await q(`INSERT INTO shp_digital_downloads (id, order_id, order_item_id, file_id, token) VALUES ('dl-1',$1,$2,'f-1','tok-1')`, [orderA, itemA])

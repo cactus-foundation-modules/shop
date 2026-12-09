@@ -11,6 +11,7 @@ import { slugify, ensureUniqueProductSlug } from '@/modules/shop/lib/slug'
 import { updateImportJobProgress, markImportJobCompleted } from '@/modules/shop/lib/db/import-jobs'
 import { sendShopEmail } from '@/modules/shop/lib/email'
 import type { ShpProduct, ShpProductStatus, ShpRecommendationMode } from '@/modules/shop/lib/types'
+import { parseLooseCalendarDay } from '@/modules/shop/lib/sold-out'
 
 type RowError = { row: number; reason: string }
 
@@ -52,6 +53,7 @@ type ImportFields = Partial<{
   featuredHidden: boolean
   returnable: boolean | null; nonReturnableNote: string | null
   returnsDiscretionary: boolean | null
+  restockExpectedDate: string | null
 }>
 
 // Fields stored as SQL numeric, so Prisma hands them back as decimal strings
@@ -401,6 +403,8 @@ export async function processImportJob(jobId: string, csvText: string, adminEmai
         if (v === 'true' || v === 'yes' || v === 'y' || v === '1') return true
         return null
       })())
+      // A day, read day-first. Unreadable leaves the product's date alone.
+      put('restock_expected_date', 'restockExpectedDate', parseLooseCalendarDay(cell(row, 'restock_expected_date')))
       // Status is honoured on both create and update: the sheet gives the owner a
       // DRAFT/ACTIVE/ARCHIVED dropdown, so a Pull that ignored it would silently
       // discard the one edit they most expect to stick. An unreadable or blank

@@ -49,6 +49,8 @@ function mapProduct(r: Record<string, unknown>): ShpProduct {
     preOrderNote: (r.pre_order_note as string | null) ?? null,
     preOrderMaxQuantity: (r.pre_order_max_quantity as number | null) ?? null,
     preOrderCount: r.pre_order_count as number,
+    // DATE arrives as a Date at UTC midnight; the day is all it ever meant.
+    restockExpectedDate: r.restock_expected_date instanceof Date ? r.restock_expected_date.toISOString().slice(0, 10) : null,
     minOrderQuantity: (r.min_order_quantity as number | null) ?? null,
     orderSizeDeduction: r.order_size_deduction != null ? (r.order_size_deduction as { toString(): string }).toString() : null,
     // Undefined (a query shape cached before the column existed) reads as null,
@@ -567,6 +569,8 @@ export type CreateProductInput = {
   preOrderDispatchDate?: Date | null
   preOrderNote?: string | null
   preOrderMaxQuantity?: number | null
+  /** YYYY-MM-DD. See migrations/086_restock_expected_date.sql. */
+  restockExpectedDate?: string | null
   minOrderQuantity?: number | null
   /** Per unit, decimal pounds. See migrations/042_order_size_deduction.sql. */
   orderSizeDeduction?: string | number | null
@@ -598,7 +602,8 @@ export async function createProduct(data: CreateProductInput): Promise<{ id: str
       "download_limit", "download_expiry", "meta_title", "meta_description",
       "is_pre_order", "pre_order_dispatch_date", "pre_order_note", "pre_order_max_quantity", "min_order_quantity", "order_size_deduction",
       "returnable", "non_returnable_note", "returns_discretionary",
-      "related_mode", "upsell_mode", "related_limit", "upsell_limit", "catalogue_hidden", "parts_only", "featured_hidden"
+      "related_mode", "upsell_mode", "related_limit", "upsell_limit", "catalogue_hidden", "parts_only", "featured_hidden",
+      "restock_expected_date"
     ) VALUES (
       ${data.name}, ${data.slug}, ${data.type}, ${data.status ?? 'DRAFT'}, ${data.description ?? null}, ${data.shortDescription ?? null}, ${data.sku ?? null}, ${data.saleSku ?? null}, ${data.supplierSku ?? null}, ${data.barcode ?? null}, ${data.supplier ?? null},
       ${data.price}, ${data.salePrice ?? null}, ${data.retailPrice ?? null}, ${data.tradePrice ?? null}, ${data.costPrice ?? null}, ${data.taxClassId ?? null},
@@ -607,7 +612,8 @@ export async function createProduct(data: CreateProductInput): Promise<{ id: str
       ${data.downloadLimit ?? null}, ${data.downloadExpiry ?? null}, ${data.metaTitle ?? null}, ${data.metaDescription ?? null},
       ${data.isPreOrder ?? false}, ${data.preOrderDispatchDate ?? null}, ${data.preOrderNote ?? null}, ${data.preOrderMaxQuantity ?? null}, ${data.minOrderQuantity ?? null}, ${data.orderSizeDeduction ?? null},
       ${data.returnable ?? null}, ${data.nonReturnableNote ?? null}, ${data.returnsDiscretionary ?? null},
-      ${data.relatedMode ?? 'AUTOMATIC'}, ${data.upsellMode ?? 'AUTOMATIC'}, ${data.relatedLimit ?? 4}, ${data.upsellLimit ?? 4}, ${data.catalogueHidden ?? false}, ${data.partsOnly ?? false}, ${data.featuredHidden ?? false}
+      ${data.relatedMode ?? 'AUTOMATIC'}, ${data.upsellMode ?? 'AUTOMATIC'}, ${data.relatedLimit ?? 4}, ${data.upsellLimit ?? 4}, ${data.catalogueHidden ?? false}, ${data.partsOnly ?? false}, ${data.featuredHidden ?? false},
+      ${data.restockExpectedDate ?? null}::date
     )
     RETURNING "id"
   `
@@ -656,6 +662,8 @@ export type UpdateProductInput = Partial<{
   preOrderDispatchDate: Date | null
   preOrderNote: string | null
   preOrderMaxQuantity: number | null
+  // YYYY-MM-DD, cast to DATE by its own fragment in updateProduct.
+  restockExpectedDate: string | null
   minOrderQuantity: number | null
   orderSizeDeduction: string | number | null
   returnable: boolean | null
@@ -673,10 +681,10 @@ export type UpdateProductInput = Partial<{
   faqs: ShpFaqSet | null
 }>
 
-// descriptionPuck and faqs are jsonb and need an explicit ::jsonb cast, so they
-// are set by dedicated fragments in updateProduct rather than the generic
-// assignment below.
-const COLUMN_MAP: Record<Exclude<keyof UpdateProductInput, 'descriptionPuck' | 'faqs'>, string> = {
+// descriptionPuck and faqs are jsonb and need an explicit ::jsonb cast, and
+// restockExpectedDate a ::date one, so they are set by dedicated fragments in
+// updateProduct rather than the generic assignment below.
+const COLUMN_MAP: Record<Exclude<keyof UpdateProductInput, 'descriptionPuck' | 'faqs' | 'restockExpectedDate'>, string> = {
   name: 'name', slug: 'slug', status: 'status', description: 'description', shortDescription: 'short_description',
   sku: 'sku', saleSku: 'sale_sku', supplierSku: 'supplier_sku', barcode: 'barcode', supplier: 'supplier', price: 'price', salePrice: 'sale_price', retailPrice: 'retail_price', tradePrice: 'trade_price', costPrice: 'cost_price',
   taxClassId: 'tax_class_id', trackInventory: 'track_inventory', stockCount: 'stock_count',
@@ -722,8 +730,13 @@ export async function updateProduct(id: string, fields: UpdateProductInput): Pro
     sets.push(Prisma.sql`"faqs" = ${worthKeeping ? JSON.stringify(fields.faqs) : null}::jsonb`)
     written.push('faqs')
   }
+  // A day, sent as text and cast, so no server timezone can move it.
+  if (fields.restockExpectedDate !== undefined) {
+    sets.push(Prisma.sql`"restock_expected_date" = ${fields.restockExpectedDate}::date`)
+    written.push('restockExpectedDate')
+  }
   for (const key of Object.keys(fields) as (keyof UpdateProductInput)[]) {
-    if (key === 'descriptionPuck' || key === 'faqs') continue
+    if (key === 'descriptionPuck' || key === 'faqs' || key === 'restockExpectedDate') continue
     const value = fields[key]
     if (value === undefined) continue
     const column = COLUMN_MAP[key]

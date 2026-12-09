@@ -26,6 +26,7 @@ import { supplierPreviewAvailable } from '@/modules/shop/lib/supplier-preview'
 import { SupplierPreviewPasswordForm } from '@/modules/shop/components/public/SupplierPreviewPasswordForm'
 import { getProductPageStockGate } from '@/modules/shop/lib/stock-visibility'
 import { injectProductContext } from '@/modules/shop/lib/inject-product-context'
+import { getShopConfigCached } from '@/modules/shop/lib/config'
 import type { PuckData, ShpProduct } from '@/modules/shop/lib/types'
 import { CactusRender } from '@/lib/puck/CactusRender'
 
@@ -180,7 +181,11 @@ export async function ShopProductPageView({ params, searchParams }: Props) {
   if (!layout?.builderData) notFound()
 
   const inStock = !product.trackInventory || (product.stockCount ?? 0) > 0 || product.outOfStockBehaviour === 'BACKORDER' || product.isPreOrder
-  const data = injectProductContext(layout.builderData as PuckData, product.slug, product.id, inStock)
+  // The buy area offers its own back-in-stock alert unless the owner has
+  // switched that off (Shop settings > Sold-out products), in which case the
+  // standalone form is the only one and keeps doing its job.
+  const { soldOutSignupInBuyArea } = await getShopConfigCached()
+  const data = injectProductContext(layout.builderData as PuckData, product.slug, product.id, inStock, { backInStockFormHidden: soldOutSignupInBuyArea })
 
   // No top padding: the layout's first block owns the space above itself. Every
   // block already carries its own top padding control (the Tabs strip has

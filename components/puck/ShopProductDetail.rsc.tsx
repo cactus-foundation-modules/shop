@@ -43,6 +43,9 @@ import type { PuckData } from '@/modules/shop/lib/types'
 import type { DetailPartContext } from '@/modules/shop/components/puck/parts/part-context'
 import { shopProductDetailPuckComponent, type ShopProductDetailProps } from './ShopProductDetail'
 import { getPuckRenderMetadata } from '@/lib/puck/renderMetadata'
+import { soldOutViewFromConfig } from '@/modules/shop/lib/sold-out'
+import { calendarDateIn } from '@/lib/config/timezone'
+import { getSiteTimezone } from '@/lib/config/timezone.server'
 
 // Server (RSC) half of the ShopProductDetail block. Kept in its own file so the
 // server-only imports below - prisma, next/server, and the dynamic import of
@@ -519,6 +522,9 @@ export async function ShopProductDetailRsc(props: ShopProductDetailProps) {
     bp,
     outOfStock,
     lowStock,
+    // Worked out only when there is something sold out on the page to say it
+    // about; the site's calendar day is a settings read otherwise wasted.
+    soldOut: soldOutViewFromConfig(config, outOfStock || slot?.PurchaseArea ? calendarDateIn(new Date(), await getSiteTimezone()) : ''),
     prices,
     priceSuffix: taxDisplay.display.suffix,
     taxView: productTaxView(taxDisplay, product.taxClassId),

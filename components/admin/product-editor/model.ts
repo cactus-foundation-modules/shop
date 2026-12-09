@@ -77,6 +77,8 @@ export type ProductForm = {
   preOrderNote: string
   preOrderMaxQuantity: string
   preOrderCount: number
+  // 'YYYY-MM-DD' or ''. Shown on the product page only while it is sold out.
+  restockExpectedDate: string
   digitalFileId: string
   downloadLimit: string
   downloadExpiry: string
@@ -206,6 +208,7 @@ export function toEditorState(payload: ProductPayload): EditorState {
       preOrderNote: str(p.preOrderNote),
       preOrderMaxQuantity: str(p.preOrderMaxQuantity),
       preOrderCount: typeof p.preOrderCount === 'number' ? p.preOrderCount : 0,
+      restockExpectedDate: str(p.restockExpectedDate).slice(0, 10),
       digitalFileId: str(p.digitalFileId),
       downloadLimit: str(p.downloadLimit),
       downloadExpiry: str(p.downloadExpiry),
@@ -299,6 +302,7 @@ export function toProductBody(s: EditorState): Record<string, unknown> {
     preOrderDispatchDate: f.isPreOrder ? nullable(f.preOrderDispatchDate) : null,
     preOrderNote: f.isPreOrder ? nullable(f.preOrderNote) : null,
     preOrderMaxQuantity: f.isPreOrder ? int(f.preOrderMaxQuantity) : null,
+    restockExpectedDate: nullable(f.restockExpectedDate),
     digitalFileId: nullable(f.digitalFileId),
     downloadLimit: int(f.downloadLimit),
     downloadExpiry: int(f.downloadExpiry),
@@ -339,7 +343,7 @@ const TAB_FIELDS: Record<ShopTabId, ReadonlyArray<keyof ProductForm>> = {
   stock: [
     'trackInventory', 'stockCount', 'lowStockThreshold', 'outOfStockBehaviour', 'minOrderQuantity',
     'returnsPolicy', 'nonReturnableNote',
-    'isPreOrder', 'preOrderDispatchDate', 'preOrderNote', 'preOrderMaxQuantity',
+    'isPreOrder', 'preOrderDispatchDate', 'preOrderNote', 'preOrderMaxQuantity', 'restockExpectedDate',
     'weight', 'weightUnit', 'dimensionL', 'dimensionW', 'dimensionH', 'dimensionUnit',
   ],
   digital: ['digitalFileId', 'downloadLimit', 'downloadExpiry'],

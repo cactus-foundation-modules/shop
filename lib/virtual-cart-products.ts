@@ -101,6 +101,7 @@ export function virtualProductToShpProduct(v: VirtualCartProduct): ShpProduct {
     masterCategoryId: null,
     isPreOrder: false,
     preOrderDispatchDate: null,
+    restockExpectedDate: null,
     preOrderNote: null,
     preOrderMaxQuantity: null,
     preOrderCount: 0,

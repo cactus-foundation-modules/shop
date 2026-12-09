@@ -167,6 +167,10 @@ CREATE TABLE IF NOT EXISTS "shp_products" (
     "pre_order_max_quantity" INTEGER,
     "pre_order_count" INTEGER NOT NULL DEFAULT 0,
 
+    -- The day a sold-out product is due back (086_restock_expected_date.sql).
+    -- Shown only while it is out of stock and the day is still ahead.
+    "restock_expected_date" DATE,
+
     -- Fewest of this the shop will sell in one go (021_min_order_quantity.sql).
     -- NULL, and anything below 1, mean no minimum. A shop-variations child row
     -- carries its own, falling back to its parent's when it has none.
@@ -1251,13 +1255,23 @@ CREATE TABLE IF NOT EXISTS "shp_back_in_stock_subscriptions" (
     -- Null until notification is sent; rows are retained afterwards for reporting
     "notified_at" TIMESTAMP(3),
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- The variation asked about, where the listing has them; null for the
+    -- listing itself (086_restock_expected_date.sql).
+    "variant_product_id" TEXT,
 
     CONSTRAINT "shp_back_in_stock_subscriptions_pkey" PRIMARY KEY ("id"),
-    CONSTRAINT "shp_back_in_stock_subscriptions_product_id_email_key" UNIQUE ("product_id", "email"),
-    CONSTRAINT "shp_back_in_stock_subscriptions_product_id_fkey" FOREIGN KEY ("product_id") REFERENCES "shp_products"("id") ON DELETE CASCADE
+    CONSTRAINT "shp_back_in_stock_subscriptions_product_id_fkey" FOREIGN KEY ("product_id") REFERENCES "shp_products"("id") ON DELETE CASCADE,
+    CONSTRAINT "shp_back_in_stock_subscriptions_variant_product_id_fkey" FOREIGN KEY ("variant_product_id") REFERENCES "shp_products"("id") ON DELETE CASCADE
 );
 
 CREATE INDEX IF NOT EXISTS "shp_back_in_stock_subscriptions_product_id_idx" ON "shp_back_in_stock_subscriptions" ("product_id");
+-- One alert per person per listing-or-variation. COALESCE so the listing-wide
+-- alert (no variation) cannot be taken twice.
+CREATE UNIQUE INDEX IF NOT EXISTS "shp_back_in_stock_subscriptions_target_email_key"
+  ON "shp_back_in_stock_subscriptions" ("product_id", (COALESCE("variant_product_id", '')), "email");
+CREATE INDEX IF NOT EXISTS "shp_back_in_stock_subscriptions_pending_idx"
+  ON "shp_back_in_stock_subscriptions" ("created_at")
+  WHERE "notified_at" IS NULL;
 
 -- ---------------------------------------------------------------------------
 -- CSV import jobs (addendum C)

@@ -284,6 +284,54 @@ export function ShopSettingsTab({ hostedSettingsPanels, hostedSettingsSlots }: M
           )}
           </div>
           <div className="card">
+          <h3 className="card-title">Sold-out products</h3>
+          <label className="settings-check">
+            <input type="checkbox" checked={config.soldOutShowRestockDate} onChange={(e) => set('soldOutShowRestockDate', e.target.checked)} />
+            Say when it is expected back
+            <InfoTip>Where a product or variation has an &quot;Expected back in stock&quot; date set (its Stock section, a spreadsheet import, or a stock feed that carries due dates), the product page shows it where the quantity and Add to basket buttons usually sit. A date that has already passed is never shown.</InfoTip>
+          </label>
+          <label className="settings-check">
+            <input type="checkbox" checked={config.soldOutSignupInBuyArea} onChange={(e) => set('soldOutSignupInBuyArea', e.target.checked)} />
+            Offer an email alert in place of the buy buttons
+            <InfoTip>Shoppers leave their email address and are sent one message when it is back. On a product with variations they are told about the exact combination they picked. Your catalogue list shows how many people are waiting beside each product, and clicking the figure lists them. While this is on, a separate &quot;Back in Stock Form&quot; piece on your product layout steps aside so nobody is offered the same box twice.</InfoTip>
+          </label>
+          {(config.soldOutShowRestockDate || config.soldOutSignupInBuyArea) && (
+            <>
+              <div className="field">
+                <label>Heading</label>
+                <input type="text" value={config.soldOutHeading} onChange={(e) => set('soldOutHeading', e.target.value)} placeholder="Out of stock" />
+              </div>
+              {config.soldOutShowRestockDate && (
+                <div className="field">
+                  <label>Expected date line</label>
+                  <input type="text" value={config.soldOutRestockText} onChange={(e) => set('soldOutRestockText', e.target.value)} placeholder="Expected back in stock on {date}" />
+                  <span className="field-hint">{'{date}'} becomes the day, written out: &quot;Tuesday the 15th of December&quot;.</span>
+                </div>
+              )}
+              {config.soldOutSignupInBuyArea && (
+                <>
+                  <div className="field">
+                    <label>Invitation above the email box</label>
+                    <input type="text" value={config.soldOutSignupPrompt} onChange={(e) => set('soldOutSignupPrompt', e.target.value)} />
+                  </div>
+                  <div className="field">
+                    <label>Email box placeholder</label>
+                    <input type="text" value={config.soldOutSignupPlaceholder} onChange={(e) => set('soldOutSignupPlaceholder', e.target.value)} placeholder="Your email" />
+                  </div>
+                  <div className="field">
+                    <label>Button</label>
+                    <input type="text" value={config.soldOutSignupButton} onChange={(e) => set('soldOutSignupButton', e.target.value)} placeholder="Notify me" />
+                  </div>
+                  <div className="field">
+                    <label>Thank-you line</label>
+                    <input type="text" value={config.soldOutSignupThanks} onChange={(e) => set('soldOutSignupThanks', e.target.value)} />
+                  </div>
+                </>
+              )}
+            </>
+          )}
+          </div>
+          <div className="card">
           <h3 className="card-title">Product FAQs</h3>
           <label className="settings-check">
             <input type="checkbox" checked={config.productFaqsEnabled} onChange={(e) => set('productFaqsEnabled', e.target.checked)} />

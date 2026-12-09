@@ -11,6 +11,7 @@ import type { OrderSizeDeductionLineView } from '@/modules/shop/lib/order-size-d
 import type { ShpFaqRendered } from '@/modules/shop/lib/faq'
 import type { ShpProduct } from '@/modules/shop/lib/types'
 import type { ProductTaxView } from '@/modules/shop/lib/tax-view-shared'
+import type { SoldOutView } from '@/modules/shop/lib/sold-out'
 
 // Shared context passed to the shop's part-blocks (the small draggable pieces
 // that make up a Product Detail or Product Card layout). Each part reads its own
@@ -108,6 +109,8 @@ export type DetailPartContext = {
   bp: Breakpoints
   outOfStock: boolean
   lowStock: boolean
+  // What the buy area says once the product has sold out (lib/sold-out.ts).
+  soldOut: SoldOutView
   // Which figure is charged, which is struck through and what the saving is,
   // worked out once from the product's price types (lib/pricing.ts). Parts read
   // this rather than product.price, so a product on offer never shows one price

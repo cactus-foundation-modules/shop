@@ -67,8 +67,24 @@ export async function resolveProductStorefrontHrefs(productIds: string[]): Promi
   const out = new Map<string, string>()
   const ids = [...new Set(productIds.filter(Boolean))]
   if (ids.length === 0) return out
+  const [links, style] = await Promise.all([resolveProductStorefrontLinks(ids), getProductUrlStyle()])
+  for (const [id, link] of links) out.set(id, storefrontHref(link, style))
+  return out
+}
 
-  const [slugs, style] = await Promise.all([getProductSlugsByIds(ids), getProductUrlStyle()])
+/**
+ * The same answer before the URL style is applied: which page each product
+ * opens on (`slug`) and with what chosen (`query`). For a caller that needs to
+ * know whether a child row belongs to a given listing - its link names the
+ * listing's slug - without shop reading another module's tables. A product no
+ * provider answers for links to its own slug; a deleted one is left out.
+ */
+export async function resolveProductStorefrontLinks(productIds: string[]): Promise<Map<string, ProductStorefrontLink>> {
+  const out = new Map<string, ProductStorefrontLink>()
+  const ids = [...new Set(productIds.filter(Boolean))]
+  if (ids.length === 0) return out
+
+  const slugs = await getProductSlugsByIds(ids)
   const links = new Map<string, ProductStorefrontLink>()
 
   // Dynamic, and the SERVER map, for the reasons lib/card-media.ts gives: a
@@ -105,7 +121,7 @@ export async function resolveProductStorefrontHrefs(productIds: string[]): Promi
   for (const id of ids) {
     const slug = slugs.get(id)
     if (!slug) continue
-    out.set(id, storefrontHref(links.get(id) ?? { slug, query: null }, style))
+    out.set(id, links.get(id) ?? { slug, query: null })
   }
   return out
 }

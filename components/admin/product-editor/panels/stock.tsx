@@ -64,6 +64,15 @@ export function StockPanel({ state, setField, errors, weightBasedShippingEnabled
                 )}
               </Field>
             </Grid>
+            {f.outOfStockBehaviour === 'BLOCK' && (
+              <div style={{ marginTop: '1rem' }}>
+                <Grid cols={3}>
+                  <Field label="Expected back in stock" optional hint="Shown where the buy button usually sits while it is sold out. Once the day has passed it is no longer shown.">
+                    {(p) => <Control {...p} type="date" value={f.restockExpectedDate} onChange={(e) => setField('restockExpectedDate', e.target.value)} />}
+                  </Field>
+                </Grid>
+              </div>
+            )}
           </Reveal>
         )}
       </Section>

@@ -19,6 +19,7 @@ import type { ShopGalleryExtra } from '@/modules/shop/lib/gallery-media'
 import type { ImageResizing } from '@/lib/media/resize-url'
 import type { PuckData, ShpProduct } from '@/modules/shop/lib/types'
 import type { ProductTaxView } from '@/modules/shop/lib/tax-view-shared'
+import type { SoldOutView } from '@/modules/shop/lib/sold-out'
 
 // Handed to every slot component so a replaced part is styled by the layout it
 // sits in, not by the module that supplied it. The provider renders shop's own
@@ -151,6 +152,12 @@ export type ShopDetailPurchaseSlotProps = SlotBase & {
   // owner sets one figure on the product rather than across every variation.
   // Optional so a provider built against the old contract still compiles.
   minQuantity?: number
+  // What to say in place of the buy row once the chosen combination has sold
+  // out (lib/sold-out.ts): heading, due-date wording and whether to offer an
+  // email alert. A provider draws shop's SoldOutPanel with it, passing the
+  // combination's own child row and restock date. Optional, like minQuantity:
+  // a provider that ignores it keeps its own "Out of stock" button.
+  soldOut?: SoldOutView
 }
 
 export type ShopDetailSupplierValueSlotProps = SlotBase & {

@@ -94,6 +94,7 @@ export async function buildProductCsvRows(opts?: { status?: ShpProductStatus; ca
       returnable: p.returnable == null ? '' : String(p.returnable),
       non_returnable_reason: p.nonReturnableNote ?? '',
       returns_discretionary: p.returnsDiscretionary == null ? '' : String(p.returnsDiscretionary),
+      restock_expected_date: p.restockExpectedDate ?? '',
     })
   }
   return rows
