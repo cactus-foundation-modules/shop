@@ -127,10 +127,10 @@ export const reportsCss = `
 .rpt-rank-bar{grid-column:1/-1;height:6px;border-radius:999px;background:var(--rpt-grid);overflow:hidden}
 .rpt-rank-bar>span{display:block;height:100%;border-radius:999px;background:var(--rpt-s1)}
 
-.rpt-fall{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;height:12rem;position:relative;margin-top:0.5rem}
+.rpt-fall{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;height:12rem;position:relative;margin-top:0.5rem}
 .rpt-fall>div{position:relative}
 .rpt-fall>div>span{position:absolute;left:14%;right:14%;border-radius:4px}
-.rpt-fall-labels{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;margin-top:0.5rem;text-align:center;font-size:0.75rem}
+.rpt-fall-labels{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;margin-top:0.5rem;text-align:center;font-size:0.75rem}
 .rpt-fall-labels b{display:block;font-variant-numeric:tabular-nums;font-size:0.875rem}
 .rpt-fall-labels span{color:var(--color-text-secondary)}
 

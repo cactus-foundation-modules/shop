@@ -330,8 +330,8 @@ export function RankList({ rows, format, empty }: { rows: Array<{ key: string; l
 }
 
 /** Income, less refunds, less costs, leaves profit - the bridge as four columns. */
-export function Waterfall({ income, refunds, costs, format }: { income: number; refunds: number; costs: number; format: (v: number) => string }) {
-  const profit = income - refunds - costs
+export function Waterfall({ income, refunds, costs, fees = 0, format }: { income: number; refunds: number; costs: number; fees?: number; format: (v: number) => string }) {
+  const profit = income - refunds - costs - fees
   const top = niceMax(Math.max(income, 0))
   const lo = Math.min(0, profit)
   const span = top - lo || 1
@@ -339,7 +339,9 @@ export function Waterfall({ income, refunds, costs, format }: { income: number; 
   const cols = [
     { key: 'income', label: 'Income', from: 0, to: income, colour: 'var(--rpt-s1)', shown: income },
     { key: 'refunds', label: 'Refunds', from: income, to: income - refunds, colour: 'var(--rpt-s2)', shown: -refunds },
-    { key: 'costs', label: 'Costs', from: income - refunds, to: profit, colour: 'var(--rpt-s4)', shown: -costs },
+    { key: 'costs', label: 'Costs', from: income - refunds, to: income - refunds - costs, colour: 'var(--rpt-s4)', shown: -costs },
+    // Only drawn where there are fees, so a site that takes no cards keeps its four columns.
+    ...(fees ? [{ key: 'fees', label: 'Fees', from: income - refunds - costs, to: profit, colour: 'var(--rpt-s3)', shown: -fees }] : []),
     { key: 'profit', label: 'Profit', from: 0, to: profit, colour: profit < 0 ? 'var(--rpt-loss)' : 'var(--rpt-gain)', shown: profit },
   ]
   return (

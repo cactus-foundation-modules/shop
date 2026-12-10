@@ -20,13 +20,13 @@ export type SalesReport = {
   customers: Array<{ email: string; name: string; organisation: string | null; orders: number; gross: number; net: number; firstAt: string; lastAt: string; member: boolean; isNew: boolean }>
 }
 
-export type OrderCost = { source: string; ref: string; label?: string; path?: string; status?: string; invoicedOn?: string; amount: number; basis: 'billed' | 'ordered' }
+export type OrderCost = { source: string; ref: string; label?: string; path?: string; status?: string; invoicedOn?: string; amount: number; basis: 'billed' | 'ordered'; kind?: 'goods' | 'fee' }
 
 export type ProfitRow = {
   id: string; orderNumber: string; paidAt: string; customer: string; email: string; organisation: string | null
   status: string; paymentStatus: string; paymentMethod: string; units: number
   gross: number; net: number; shipping: number; discount: number; charges: number; refunds: number
-  income: number; cost: number; profit: number; margin: number | null
+  income: number; cost: number; fees: number; profit: number; margin: number | null
   basis: 'none' | 'billed' | 'ordered' | 'mixed'
   costs: OrderCost[]
 }

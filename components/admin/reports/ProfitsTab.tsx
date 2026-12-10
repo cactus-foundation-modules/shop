@@ -22,9 +22,14 @@ const COST_FILTERS: Array<{ key: CostFilter; label: string }> = [
   { key: 'billed', label: 'Invoiced' },
 ]
 
+/** What the order itself cost (purchase orders and the like), as opposed to
+ *  what it cost to be paid for (card fees). Only these decide "costed". */
+const goodsOf = (row: ProfitRow) => row.costs.filter((c) => c.kind !== 'fee')
+const feesOf = (row: ProfitRow) => row.costs.filter((c) => c.kind === 'fee')
+
 /** Latest invoice date across the order's billed costs, so "Invoiced 4/11". */
 function lastInvoiced(row: ProfitRow): string | null {
-  const dates = row.costs.filter((c) => c.basis === 'billed' && c.invoicedOn).map((c) => c.invoicedOn as string).sort()
+  const dates = goodsOf(row).filter((c) => c.basis === 'billed' && c.invoicedOn).map((c) => c.invoicedOn as string).sort()
   return dates.length ? dates[dates.length - 1] ?? null : null
 }
 
@@ -64,7 +69,7 @@ export function ProfitsTab({
 
   const supplierOptions = useMemo(() => {
     const names = new Set<string>()
-    for (const o of data.orders) for (const c of o.costs) if (c.label) names.add(c.label)
+    for (const o of data.orders) for (const c of goodsOf(o)) if (c.label) names.add(c.label)
     return [...names].sort().map((n) => ({ key: n, label: n }))
   }, [data.orders])
 
@@ -77,7 +82,7 @@ export function ProfitsTab({
       if (costFilter === 'billed' && o.basis !== 'billed') return false
       if (result === 'profit' && o.profit < 0) return false
       if (result === 'loss' && o.profit >= 0) return false
-      if (suppliers.length && !o.costs.some((c) => c.label && suppliers.includes(c.label))) return false
+      if (suppliers.length && !goodsOf(o).some((c) => c.label && suppliers.includes(c.label))) return false
       if (q) {
         const hay = [o.orderNumber, o.customer, o.email, o.organisation ?? '', ...o.costs.flatMap((c) => [c.ref, c.label ?? ''])].join(' ').toLowerCase()
         if (!hay.includes(q)) return false
@@ -91,12 +96,13 @@ export function ProfitsTab({
     const income = sum((r) => r.income)
     const refunds = sum((r) => r.refunds)
     const cost = sum((r) => r.cost)
-    const profit = income - refunds - cost
+    const fees = sum((r) => r.fees)
+    const profit = income - refunds - cost - fees
     const costed = rows.filter((r) => r.basis !== 'none')
     const costedKept = costed.reduce((s, r) => s + r.income - r.refunds, 0)
     const costedProfit = costed.reduce((s, r) => s + r.profit, 0)
     return {
-      income, refunds, cost, profit,
+      income, refunds, cost, fees, profit,
       margin: income - refunds > 0 ? (profit / (income - refunds)) * 100 : null,
       costedMargin: costedKept > 0 ? (costedProfit / costedKept) * 100 : null,
       missing: rows.filter((r) => r.basis === 'none').length,
@@ -104,26 +110,26 @@ export function ProfitsTab({
       estimated: rows.filter((r) => r.basis === 'ordered' || r.basis === 'mixed').length,
       losses: rows.filter((r) => r.profit < 0).length,
       perOrder: costed.length ? costedProfit / costed.length : 0,
-      billed: rows.reduce((s, r) => s + r.costs.filter((c) => c.basis === 'billed').reduce((a, c) => a + c.amount, 0), 0),
-      ordered: rows.reduce((s, r) => s + r.costs.filter((c) => c.basis === 'ordered').reduce((a, c) => a + c.amount, 0), 0),
+      billed: rows.reduce((s, r) => s + goodsOf(r).filter((c) => c.basis === 'billed').reduce((a, c) => a + c.amount, 0), 0),
+      ordered: rows.reduce((s, r) => s + goodsOf(r).filter((c) => c.basis === 'ordered').reduce((a, c) => a + c.amount, 0), 0),
     }
   }, [rows])
 
   // Profit by bucket, worked from the rows on screen.
   const buckets = useMemo(() => bucketsBetween(data.period.from, data.period.to, grouping), [data.period.from, data.period.to, grouping])
   const series = useMemo(() => {
-    const at = new Map(buckets.map((b) => [b, { profit: 0, income: 0, cost: 0, kept: 0, orders: 0 }]))
+    const at = new Map(buckets.map((b) => [b, { profit: 0, income: 0, cost: 0, fees: 0, kept: 0, orders: 0 }]))
     for (const r of rows) {
       const slot = at.get(bucketOf(r.paidAt.slice(0, 10), grouping))
       if (!slot) continue
-      slot.profit += r.profit; slot.income += r.income; slot.cost += r.cost; slot.kept += r.income - r.refunds; slot.orders += 1
+      slot.profit += r.profit; slot.income += r.income; slot.cost += r.cost; slot.fees += r.fees; slot.kept += r.income - r.refunds; slot.orders += 1
     }
     return buckets.map((b) => at.get(b)!)
   }, [rows, buckets, grouping])
 
   const bySupplier = useMemo(() => {
     const acc = new Map<string, { cost: number; orders: Set<string> }>()
-    for (const r of rows) for (const c of r.costs) {
+    for (const r of rows) for (const c of goodsOf(r)) {
       const k = c.label ?? c.source
       const e = acc.get(k) ?? { cost: 0, orders: new Set<string>() }
       e.cost += c.amount; e.orders.add(r.id)
@@ -165,10 +171,15 @@ export function ProfitsTab({
       render: (r) => (
         <>
           {r.basis === 'none' ? <span style={{ color: 'var(--color-text-muted)' }}>—</span> : `−${m(r.cost)}`}
-          <span className="rpt-sub">{basisPill(r)}{r.costs.length > 1 ? ` ${r.costs.length} POs` : ''}</span>
+          <span className="rpt-sub">{basisPill(r)}{goodsOf(r).length > 1 ? ` ${goodsOf(r).length} POs` : ''}</span>
         </>
       ),
       footer: `−${m(t.cost)}`,
+    },
+    {
+      key: 'fees', label: 'Fees', numeric: true, sort: (r) => r.fees,
+      render: (r) => (feesOf(r).length ? `−${m(r.fees)}` : <span style={{ color: 'var(--color-text-muted)' }}>—</span>),
+      footer: t.fees ? `−${m(t.fees)}` : '—',
     },
     {
       key: 'profit', label: 'Profit', numeric: true, sort: (r) => r.profit,
@@ -186,12 +197,12 @@ export function ProfitsTab({
         <span>{r.shipping > 0 ? `Delivery ${m(r.shipping)}` : 'No delivery charge'}</span>
         <span>{r.email}</span>
       </div>
-      {r.costs.length === 0 && <div><span /><span style={{ color: 'var(--color-text-secondary)' }}>No purchase order or other cost is recorded against this order, so its profit is the whole of its income.</span></div>}
+      {goodsOf(r).length === 0 && <div><span /><span style={{ color: 'var(--color-text-secondary)' }}>No purchase order or other cost is recorded against this order, so its profit is {feesOf(r).length ? 'its income less fees' : 'the whole of its income'}.</span></div>}
       {r.costs.map((c) => (
         <div key={`${c.source}-${c.ref}`}>
           <span>{c.path ? <a href={`/${adminPath}/${c.path}`} style={{ fontWeight: 600 }}>{c.ref}</a> : <b>{c.ref}</b>}</span>
           <span>{c.label ?? c.source}{c.status ? <span style={{ color: 'var(--color-text-secondary)' }}> · {c.status}</span> : null}</span>
-          <span>{c.basis === 'billed' ? <span className="rpt-pill is-good">Invoiced</span> : <span className="rpt-pill">As ordered</span>}</span>
+          <span>{c.kind === 'fee' ? <span className="rpt-pill">Fee</span> : c.basis === 'billed' ? <span className="rpt-pill is-good">Invoiced</span> : <span className="rpt-pill">As ordered</span>}</span>
           <span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>−{m(c.amount)}</span>
         </div>
       ))}
@@ -225,10 +236,11 @@ export function ProfitsTab({
       )}
 
       <div className="rpt-kpis">
-        <Kpi hero label="Profit" value={<span className={t.profit < 0 ? 'rpt-down' : undefined}>{m(t.profit)}</span>} spark={series.map((s) => s.profit)} sparkColour="var(--rpt-gain)" hint="Income, less refunds, less costs. All net of tax." />
+        <Kpi hero label="Profit" value={<span className={t.profit < 0 ? 'rpt-down' : undefined}>{m(t.profit)}</span>} spark={series.map((s) => s.profit)} sparkColour="var(--rpt-gain)" hint="Income, less refunds, costs and fees. All net of tax." />
         <Kpi label="Margin" value={pct(t.margin)} hint="Profit as a share of what the shop kept after refunds" delta={t.missing > 0 ? <span className="rpt-kpi-delta">{pct(t.costedMargin)} on costed orders only</span> : undefined} />
         <Kpi label="Income (net)" value={m(t.income)} spark={series.map((s) => s.income)} hint="What customers paid, less tax, plus extra charges paid later" />
         <Kpi label="Costs (net)" value={m(t.cost)} spark={series.map((s) => s.cost)} sparkColour="var(--rpt-s4)" hint={`${m(t.billed)} invoiced, ${m(t.ordered)} as ordered`} />
+        <Kpi label="Fees" value={m(t.fees)} spark={series.map((s) => s.fees)} sparkColour="var(--rpt-s2)" hint="What payment providers charged to take the money, as they reported it" />
         <Kpi label="Profit per costed order" value={m(t.perOrder)} />
         <Kpi label="Orders at a loss" value={<span className={t.losses ? 'rpt-down' : undefined}>{count(t.losses)}</span>} />
         <Kpi label="Orders with no costs" value={<span style={t.missing ? { color: 'var(--color-warning, #b7791f)' } : undefined}>{count(t.missing)}</span>} hint={`${m(t.missingIncome)} of income with nothing against it`} />
@@ -259,13 +271,14 @@ export function ProfitsTab({
               <>
                 <div className="rpt-tip-row"><span>Income</span><span>{m(series[i]?.income ?? 0)}</span></div>
                 <div className="rpt-tip-row"><span>Costs</span><span>−{m(series[i]?.cost ?? 0)}</span></div>
+                {(series[i]?.fees ?? 0) > 0 && <div className="rpt-tip-row"><span>Fees</span><span>−{m(series[i]?.fees ?? 0)}</span></div>}
                 <div className="rpt-tip-row"><span>Orders</span><span>{series[i]?.orders ?? 0}</span></div>
               </>
             )}
           />
         </Card>
         <Card title="From income to profit" subtitle="The filtered orders, net of tax">
-          <Waterfall income={t.income} refunds={t.refunds} costs={t.cost} format={m} />
+          <Waterfall income={t.income} refunds={t.refunds} costs={t.cost} fees={t.fees} format={m} />
         </Card>
       </div>
 

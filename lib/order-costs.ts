@@ -15,11 +15,19 @@
 // how sure the figure is: 'billed' is what the supplier actually invoiced,
 // 'ordered' is what was asked for and not yet invoiced. A credit is a negative
 // amount, never a separate kind.
+//
+// `kind` says what the money was for. 'goods' (the default) is what the order
+// itself cost - a purchase order, postage. 'fee' is what it cost to be paid for
+// it - a card processor's charge. Both come off profit, but only goods decide
+// whether an order "has its costs": a card order with no purchase order is still
+// an order nobody has costed, whatever the card fee was.
 import { getInstalledManifests } from '@/lib/modules/live-status'
 
 export type OrderForCost = { id: string; orderNumber: string }
 
 export type OrderCostBasis = 'billed' | 'ordered'
+
+export type OrderCostKind = 'goods' | 'fee'
 
 export type OrderCost = {
   /** Short reference a person recognises: "PO-00027". */
@@ -34,6 +42,8 @@ export type OrderCost = {
   invoicedOn?: string
   amount: number
   basis: OrderCostBasis
+  /** What it paid for. Left out means 'goods'. */
+  kind?: OrderCostKind
 }
 
 // `null` is "not for this viewer" - a provider that checks who is looking and
@@ -44,7 +54,7 @@ export type OrderCostProvider = (
 ) => Promise<Record<string, OrderCost[]> | null> | Record<string, OrderCost[]> | null
 
 /** One provider's entry with the provider it came from, as Reports shows it. */
-export type ResolvedOrderCost = OrderCost & { source: string }
+export type ResolvedOrderCost = OrderCost & { source: string; kind: OrderCostKind }
 
 const POINT = 'shop.order-costs'
 const MAX_TEXT = 80
@@ -120,6 +130,7 @@ export async function resolveOrderCosts(orders: OrderForCost[]): Promise<{
             invoicedOn: typeof cost.invoicedOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(cost.invoicedOn) ? cost.invoicedOn : undefined,
             amount: Math.round(amount * 100) / 100,
             basis: cost.basis === 'billed' ? 'billed' : 'ordered',
+            kind: cost.kind === 'fee' ? 'fee' : 'goods',
           })
         }
       }

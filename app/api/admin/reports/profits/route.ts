@@ -17,7 +17,11 @@ import { resolveOrderCosts, type ResolvedOrderCost } from '@/modules/shop/lib/or
 //             order make", and a refund next month is part of the answer
 //   costs   = whatever the installed shop.order-costs providers say the order
 //             cost, net (lib/order-costs.ts) - purchase orders, typically
-//   profit  = income - refunds - costs
+//   fees    = the same providers' 'fee' entries: what it cost to be paid, such
+//             as the card fee a payment provider actually charged. Kept apart
+//             so an order with a card fee and no purchase order still reads as
+//             uncosted rather than as cheap
+//   profit  = income - refunds - costs - fees
 //
 // The order is dated by when it was paid for, as on every other tab. Shop knows
 // nothing about costs itself: on a site with no provider the tab says so, rather
@@ -86,10 +90,12 @@ export async function GET(request: NextRequest) {
     const refundsNet = total > 0 ? refundsGross * (net / total) : 0
     const income = net + charges
     const list: ResolvedOrderCost[] = costs[o.id] ?? []
-    const cost = list.reduce((sum, c) => sum + c.amount, 0)
-    const profit = income - refundsNet - cost
+    const goods = list.filter((c) => c.kind !== 'fee')
+    const cost = goods.reduce((sum, c) => sum + c.amount, 0)
+    const fees = list.filter((c) => c.kind === 'fee').reduce((sum, c) => sum + c.amount, 0)
+    const profit = income - refundsNet - cost - fees
     const kept = income - refundsNet
-    const basis = list.length === 0 ? 'none' : list.every((c) => c.basis === 'billed') ? 'billed' : list.some((c) => c.basis === 'billed') ? 'mixed' : 'ordered'
+    const basis = goods.length === 0 ? 'none' : goods.every((c) => c.basis === 'billed') ? 'billed' : goods.some((c) => c.basis === 'billed') ? 'mixed' : 'ordered'
     return {
       id: o.id,
       orderNumber: o.order_number,
@@ -109,6 +115,7 @@ export async function GET(request: NextRequest) {
       refunds: round(refundsNet),
       income: round(income),
       cost: round(cost),
+      fees: round(fees),
       profit: round(profit),
       // Of what the shop kept, not of what it charged: a fully refunded order
       // has no margin to speak of rather than a dreadful one.
@@ -119,10 +126,10 @@ export async function GET(request: NextRequest) {
   })
 
   if (params.get('format') === 'csv') {
-    const header = ['order', 'paid', 'customer', 'organisation', 'email', 'status', 'payment_method', 'units', 'gross', 'net', 'extra_charges', 'refunds_net', 'costs_net', 'profit', 'margin_pct', 'cost_basis', 'cost_refs']
+    const header = ['order', 'paid', 'customer', 'organisation', 'email', 'status', 'payment_method', 'units', 'gross', 'net', 'extra_charges', 'refunds_net', 'costs_net', 'fees_net', 'profit', 'margin_pct', 'cost_basis', 'cost_refs']
     const lines = report.map((r) => [
       r.orderNumber, r.paidAt.replace('T', ' '), r.customer, r.organisation ?? '', r.email, r.status, r.paymentMethod, r.units,
-      r.gross.toFixed(2), r.net.toFixed(2), r.charges.toFixed(2), r.refunds.toFixed(2), r.cost.toFixed(2), r.profit.toFixed(2),
+      r.gross.toFixed(2), r.net.toFixed(2), r.charges.toFixed(2), r.refunds.toFixed(2), r.cost.toFixed(2), r.fees.toFixed(2), r.profit.toFixed(2),
       r.margin == null ? '' : r.margin.toFixed(1), r.basis, r.costs.map((c) => `${c.ref} ${c.amount.toFixed(2)}`).join('; '),
     ].map(csvCell).join(','))
     return new NextResponse([header.join(','), ...lines].join('\n'), {
