@@ -17,6 +17,7 @@ import { checkoutClosedResponse } from '@/modules/shop/lib/access'
 import { shopOrderValueRefusal } from '@/modules/shop/lib/order-value-gate'
 import { getPaymentProvider } from '@/modules/shop/lib/payments/registry'
 import { intentFailureResponse } from '@/modules/shop/lib/payments/intent-failure'
+import { redirectFallbackRefusal } from '@/modules/shop/lib/payments/redirect-fallback'
 import type { ShpPaymentIntent } from '@/modules/shop/lib/payments/provider'
 import { applyOrderPaymentState, previewOrderPaymentNotes } from '@/modules/shop/lib/order-payment-state'
 import { signOrderReceiptToken } from '@/modules/shop/lib/order-receipt-token'
@@ -89,6 +90,10 @@ const Body = z.object({
   // only - the wording that goes on the order is taken from the shop's own
   // settings below, never from the browser.
   agreements: z.record(z.boolean()).optional(),
+  // The shopper asked to pay on the provider's own page because its on-page
+  // fields would not load. Only honoured for a provider that declares it can -
+  // see lib/payments/redirect-fallback.ts.
+  handover: z.boolean().optional(),
 })
 
 // PROTECTED - creates the provider intent, and either the PENDING order (Q8) or
@@ -271,6 +276,12 @@ export async function POST(request: NextRequest) {
   // cannot be paid for, so there is no sense in an order (or a draft) for it.
   const provider = getPaymentProvider(data.paymentMethod)
   if (!provider) return NextResponse.json({ error: 'Selected payment method is not available.' }, { status: 400 })
+  // A request to finish on the provider's own page, for a provider that cannot
+  // promise to hand back a page to finish on. Refused here, before the order
+  // number is minted or anything is written, because an intent without an
+  // approval URL would leave an order or a draft behind that nobody can pay for.
+  const handoverRefusal = redirectFallbackRefusal(provider, data.handover)
+  if (handoverRefusal) return NextResponse.json({ error: handoverRefusal }, { status: 400 })
 
   const shippingRate = data.shippingRateId ? await getShippingRateById(data.shippingRateId) : null
   const member = await getMemberFromCookie().catch(() => null)
@@ -387,6 +398,7 @@ export async function POST(request: NextRequest) {
       draftIntent = await provider.createIntent({
         orderId: draft.id, orderNumber, amount: totals.total, currency: config.currency,
         customerEmail: data.customerEmail, customerName: data.customerName,
+        preferRedirect: data.handover === true,
       })
     } catch (err) {
       return intentFailureResponse(provider.id, err)
@@ -422,6 +434,7 @@ export async function POST(request: NextRequest) {
     intent = await provider.createIntent({
       orderId, orderNumber, amount: totals.total, currency: config.currency,
       customerEmail: data.customerEmail, customerName: data.customerName,
+      preferRedirect: data.handover === true,
     })
   } catch (err) {
     return intentFailureResponse(provider.id, err)

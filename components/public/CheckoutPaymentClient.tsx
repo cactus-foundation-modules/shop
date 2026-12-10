@@ -91,11 +91,6 @@ type PreparedPayment = {
 // Preferred display names for the built-in methods (kept here so the wording
 // stays exact); any other method falls back to the provider label from config,
 // then the raw code.
-// How long the checkout has to sit still before a chosen method is prepared on
-// its own - long enough to see out a burst of typing, short enough that the card
-// box is there by the time the shopper looks down for it.
-const PREPARE_PAUSE_MS = 800
-
 const BUILT_IN_METHOD_LABELS: Record<string, string> = { STRIPE: 'Card (Stripe)', PAYPAL: 'PayPal', BANK_TRANSFER: 'Bank transfer', CASH: 'Cash', NONE: 'No charge' }
 
 declare global {
@@ -187,23 +182,21 @@ export function CheckoutPaymentClient({ preview = false, paymentFields, heading 
   // changed underneath it - see placeOrder) can take the old one down before
   // drawing its replacement in the same place, rather than stacking two.
   const stripePaymentElementRef = useRef<{ destroy: () => void } | null>(null)
+  // The order (or checkout draft) and provider intent made by a press of "Place
+  // order", kept so a second press - a card declined, a card box drawn by the
+  // first press and now filled in - pays that same order rather than making
+  // another. Nothing else ever fills this: an order is made by pressing "Place
+  // order" and by nothing short of it. Picking a method, typing an address or
+  // ticking a box used to prepare one in the background, which left a real order
+  // in the shop's list for every shopper who looked at bank transfer and went
+  // with card, or closed the tab.
   const preparedRef = useRef<PreparedPayment | null>(null)
-  // The prepare the effect below has in flight, held as the promise rather than
-  // a flag so "Place order" can wait for it. Pressed while that call is still on
-  // its way back, "Place order" found nothing prepared and made an order of its
-  // own, and the shopper ended up with two for the same basket - one paid for,
-  // one left behind unpaid.
-  const preparingRef = useRef<Promise<void> | null>(null)
   // Whether a "Place order" is already running. The Review block disables its
   // button while placing, but it re-enables on failure - which is right, a
   // declined card should be retryable - and that leaves a window where a second
   // press can land on top of the first. This closes it at the only place that
   // matters: the path that tokenises a card and asks the server to charge it.
   const placingRef = useRef(false)
-  // The choice the current prepare attempt belongs to. Every attempt creates a
-  // real order and a real provider intent, so a choice gets exactly one - a
-  // shopper still typing their address must not leave a trail of pending orders.
-  const attemptedForRef = useRef<string | null>(null)
   // A payment the provider has already been asked to take whose confirm never
   // came back with an answer - a dropped connection, a timeout, a busy server.
   // The money may well have gone, so the next press sends that same confirm
@@ -211,11 +204,6 @@ export function CheckoutPaymentClient({ preview = false, paymentFields, heading 
   // if the checkout has changed in between: an order paid for as it stood beats
   // two charges. Cleared by any definite answer.
   const submittedRef = useRef<{ orderId: string; payload: unknown } | null>(null)
-  // Only a method picked during this mount is prepared on its own. One restored
-  // from sessionStorage on a fresh page load is deliberately left alone: a
-  // reload would otherwise create a pending order and a live provider intent
-  // before the shopper had touched anything.
-  const pickedThisMountRef = useRef(false)
 
   useEffect(() => {
     void fetchShopPublicConfig<ShopClientConfig>().then(setConfig)
@@ -243,16 +231,21 @@ export function CheckoutPaymentClient({ preview = false, paymentFields, heading 
     return subscribeCheckoutState(sync)
   }, [])
 
-  // Creates the pending order and the provider intent, then gets the on-page
-  // part of the method ready - the Stripe card fields, or the manual payment
-  // instructions. It deliberately never navigates: a provider that hands back an
-  // approval URL is only visited from "Place order" (see placeOrder below), so
-  // that picking a radio button cannot dump the shopper on someone else's site
-  // before they have seen their total.
+  // Creates the pending order (or the checkout draft) and the provider intent,
+  // then gets the on-page part of the method ready - the Stripe card fields, say.
+  // Called from "Place order" and from nowhere else (see placeOrder below): an
+  // order is something the shopper places, never something the checkout writes
+  // for them while they are still deciding. It never navigates either; placeOrder
+  // does that, once it has an approval URL to go to.
   // The order as the checkout stands right now: what the order-creating route is
   // sent, and the snapshot "Place order" later compares against to tell whether
   // the order it prepared is still the one on screen (see placeOrder).
-  const orderRequest = useCallback((next: string): { body: string; snapshot: string } => {
+  //
+  // `handover` asks for the same order to be paid on the provider's own page
+  // instead (see payOnProviderPage). It goes in the body only: the snapshot is
+  // what "Place order" compares against, and how the shopper wanted to pay is
+  // not part of what they are buying.
+  const orderRequest = useCallback((next: string, options?: { handover?: boolean }): { body: string; snapshot: string } => {
     const state = getCheckoutState()
     const order = {
       // Canonical form, not as typed: the number may have been written into
@@ -283,6 +276,7 @@ export function CheckoutPaymentClient({ preview = false, paymentFields, heading 
         // never as statements: the wording the order records has to be the
         // shop's own copy of it, not whatever the browser claims it read.
         agreements: state.agreements,
+        ...(options?.handover ? { handover: true } : {}),
       }),
       // The tickboxes are left out of the comparison on purpose. The compulsory
       // ones cannot change without shutting the button, and an optional box
@@ -390,6 +384,65 @@ export function CheckoutPaymentClient({ preview = false, paymentFields, heading 
     return null
   }, [config])
 
+  // A provider's on-page fields that will not load - an ad blocker, a slow
+  // connection, the provider's script never arriving - can offer the shopper
+  // the provider's own page instead, and this is what their button calls (see
+  // payOnProviderPage in checkout-payment-fields.ts). It is a press of its own,
+  // as deliberate as "Place order": nothing calls it but the shopper.
+  //
+  // It asks for a fresh order (or draft) paid by redirect, and deliberately
+  // leaves everything "Place order" keeps to itself alone - the prepared
+  // payment, the unanswered confirm, the per-order fields. Those belong to the
+  // on-page attempt, and if the shopper comes back from the provider's page
+  // without paying, "Place order" must find them exactly as it left them.
+  const handoverRef = useRef(false)
+  const payOnProviderPage = useCallback(async (): Promise<void> => {
+    // A "Place order" already running owns the checkout until it is done, and a
+    // second press of this button while the first is still asking would make a
+    // second order for the same basket.
+    if (placingRef.current || handoverRef.current) return
+    const chosen = getCheckoutState().paymentMethod
+    if (!chosen) return
+    // The route would refuse either of these anyway; asking here words it
+    // properly and spares a request against a tightly limited route.
+    const outstanding = outstandingRequirement(getCheckoutState())
+    if (outstanding === 'details') { setError('Please fill in your contact and delivery details above first.'); return }
+    if (outstanding === 'agreements') { setError('Please tick the boxes marked required first.'); return }
+
+    handoverRef.current = true
+    try {
+      const res = await fetch('/api/m/shop/public/checkout/payment-intent', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: orderRequest(chosen, { handover: true }).body,
+      })
+      // Tolerant of a reply that is not JSON, for the same reason prepareIntent
+      // is: a host's error page must not surface as the browser's parse error.
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) { setError(data.error ?? 'Could not start checkout'); return }
+      // The shopper moved to another method while this was asking. Sending them
+      // off to a provider they have just turned away from would be a surprise;
+      // the draft it made is left to expire on its own.
+      if (getCheckoutState().paymentMethod !== chosen) return
+      const url: unknown = data.approvalUrl
+      if (typeof url !== 'string' || url.length === 0) {
+        setError('This payment could not be moved to another page. Please choose another way to pay.')
+        return
+      }
+      setError(null)
+      // So the confirmation page recognises the shopper when the provider hands
+      // them back - the same reason prepareIntent records it.
+      rememberPlacedOrder(data.orderId, data.orderNumber)
+      // Handed over exactly as "Place order" hands over: the dark storefront
+      // gets its word of warning first.
+      if (isDarkTheme()) { setHandover({ url, method: chosen }); return }
+      window.location.href = url
+    } catch {
+      setError('Could not reach the payment page. Please check your connection and try again.')
+    } finally {
+      handoverRef.current = false
+    }
+  }, [orderRequest, outstandingRequirement])
+
   function chooseMethod(next: string) {
     setWithdrawn(null)
     applyMethod(next)
@@ -412,86 +465,27 @@ export function CheckoutPaymentClient({ preview = false, paymentFields, heading 
     setIntentFields(null)
     moduleSubmitRef.current = null
     preparedRef.current = null
-    attemptedForRef.current = null
-    if (next !== null) pickedThisMountRef.current = true
     updateCheckoutState({ paymentMethod: next })
-    // No prepareIntent call here on purpose: the effect below owns preparing, so
-    // there is exactly one place that can create an order and no way for a click
-    // and a state change to race into creating two.
+    // No prepareIntent call here on purpose: picking a method creates nothing.
+    // The order is made by "Place order", and only by it.
   }
 
-  // Prepares the chosen method the moment it can be prepared. A shopper who
-  // picked one before finishing the form gets their card fields (or their bank
-  // details) as soon as the last box is done, rather than a radio button that
-  // tells them off for the order they did things in.
+  // What the rest of the checkout still owes, kept up to date for the note beside
+  // the chosen method. Nothing is prepared here - not on a pick, not on the last
+  // box being filled in. Every prepare is a real order (or checkout draft) and a
+  // live provider intent, and this effect used to make one about a second after any
+  // method was picked: a shopper who clicked bank transfer to read the bank
+  // details, then went with card, left a bank-transfer order in the shop's list
+  // that nobody had placed and that no email had announced. Orders are made by
+  // "Place order" alone; see placeOrder.
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null
-    // The checkout as it stood when a prepare was refused. The same checkout is
-    // not tried again - it would only be refused again, against a route that
-    // counts attempts - but the moment the shopper changes anything, it is, and
-    // the refusal's message comes down with it rather than sitting there after
-    // the postcode it was about has been put right.
-    let refusedFor: string | null = null
     function sync() {
       const state = getCheckoutState()
-      // The choice is read from checkout state rather than from `method`:
-      // updateCheckoutState fires this synchronously, well before React has
-      // re-rendered with the new value, and preparing the method the shopper
-      // has just moved off would create an order for the wrong one.
-      const chosen = state.paymentMethod
-      if (!config || !chosen || !pickedThisMountRef.current) return
-
-      const outstanding = outstandingRequirement(state)
-      setAwaiting(outstanding)
-      // preparedRef is checked as well as the attempt marker because "Place
-      // order" prepares by its own route: without this, a state change after
-      // that would order the same thing twice.
-      if (refusedFor !== null && attemptedForRef.current === chosen && orderRequest(chosen).snapshot !== refusedFor) {
-        refusedFor = null
-        attemptedForRef.current = null
-        setError(null)
-      }
-      // Nor while "Place order" is running: it prepares for itself when it has
-      // to, and one made here on top of it would be a second order.
-      if (outstanding || placingRef.current || preparingRef.current || attemptedForRef.current === chosen || preparedRef.current?.method === chosen) return
-
-      // Not while the postcode is still being typed, and not on the keystroke
-      // itself. Every prepare is a real order at the delivery, price and address
-      // of that moment, and one made on the first letter of a postcode was an
-      // order to "S" - which "Place order" then has to throw away, because the
-      // checkout has changed since, asking a card shopper for their card again.
-      // So it waits for something postcode-shaped and a pause in the typing.
-      if (state.shippingAddress.postcode.replace(/\s/g, '').length < 5) return
-      if (timer) clearTimeout(timer)
-      timer = setTimeout(() => {
-        timer = null
-        const now = getCheckoutState()
-        if (now.paymentMethod !== chosen || outstandingRequirement(now)) return
-        if (placingRef.current || preparingRef.current || attemptedForRef.current === chosen || preparedRef.current?.method === chosen) return
-        const snapshot = orderRequest(chosen).snapshot
-        attemptedForRef.current = chosen
-        preparingRef.current = prepareIntent(chosen)
-          .then(() => setError(null))
-          .catch((err) => {
-            setError(err instanceof Error ? err.message : 'Could not start checkout')
-            if (!preparedRef.current) refusedFor = snapshot
-          })
-          .finally(() => {
-            preparingRef.current = null
-            // A method chosen while that call was in flight cleared the attempt
-            // marker and found the door shut. Knock again.
-            sync()
-          })
-      }, PREPARE_PAUSE_MS)
+      setAwaiting(config && state.paymentMethod ? outstandingRequirement(state) : null)
     }
-
     sync()
-    const unsubscribe = subscribeCheckoutState(sync)
-    return () => {
-      unsubscribe()
-      if (timer) clearTimeout(timer)
-    }
-  }, [config, method, orderRequest, outstandingRequirement, prepareIntent])
+    return subscribeCheckoutState(sync)
+  }, [config, outstandingRequirement])
 
   // The methods this order may actually be paid with. A shop can say that a
   // method is only for orders above (or below) a certain size - a flat fee is
@@ -584,6 +578,11 @@ export function CheckoutPaymentClient({ preview = false, paymentFields, heading 
           // there is a real order for this method, its own notes are the ones
           // that count - they were computed from the lines as actually ordered.
           if (cancelled || !data || getCheckoutState().paymentMethod !== chosen) return
+          // Bank details and the like: the shop's own published wording, shown
+          // as soon as the method is picked. They used to come back with the
+          // order the checkout made in the background on a pick, which is
+          // exactly what it no longer does.
+          setInstructions(typeof data.instructions === 'string' && data.instructions ? data.instructions : null)
           if (preparedRef.current?.method === chosen) return
           setNotes(Array.isArray(data.notes) ? data.notes.filter((n: unknown): n is string => typeof n === 'string' && n.length > 0) : [])
         })
@@ -620,15 +619,19 @@ export function CheckoutPaymentClient({ preview = false, paymentFields, heading 
       // "that press is over" and re-enables its button, which is precisely the
       // door this is shutting.
       if (placingRef.current) return
+      // The shopper has just asked to pay on the provider's own page instead
+      // (see payOnProviderPage) and that request is still on its way back. It
+      // is about to take them there, so this press must not start a second,
+      // on-page payment for the same basket alongside it. Said out loud rather
+      // than dropped, because the review step holds its button in "Placing
+      // order…" until it hears something back.
+      if (handoverRef.current) {
+        window.dispatchEvent(new CustomEvent('cactus-shop-order-error', { detail: 'One moment - you are being taken to the payment page.' }))
+        return
+      }
       placingRef.current = true
 
       try {
-        // A prepare already on its way back is the order this press is for, so
-        // it is waited for rather than doubled (see preparingRef). Its failure
-        // is not this press's to report - the effect has already put it on
-        // screen - and nothing prepared afterwards just means preparing below.
-        const inFlight = preparingRef.current
-        if (inFlight) await inFlight
         // A method restored from a previous visit (reload, or off to the bank and
         // back) has no live intent in this mount, and the order left behind in
         // sessionStorage belongs to that abandoned attempt. Confirming that one
@@ -657,10 +660,9 @@ export function CheckoutPaymentClient({ preview = false, paymentFields, heading 
           // not had them on screen for so much as a frame, and this branch would
           // walk the shopper straight past the very thing they were meant to
           // fill in. It is the same guard the card branches below already carry,
-          // and it matters most to the shopper who changed nothing: a method
-          // restored from a previous visit is never prepared on mount (see
-          // pickedThisMountRef), so without this their first press of "Place
-          // order" was always a silent handover.
+          // and since nothing is prepared before "Place order" is pressed, it
+          // applies to every first press: without it, that press would always be
+          // a silent handover past the bank picker.
           //
           // The second press goes through either way. A handover method's own
           // fields are a shortcut - choosing a bank here rather than on the
@@ -692,9 +694,10 @@ export function CheckoutPaymentClient({ preview = false, paymentFields, heading 
           payload = walletPayload
         } else if (method === 'STRIPE') {
           // A card form that was only just mounted is necessarily empty, so ask
-          // rather than submit a blank card and relay Stripe's error for it. One
-          // mounted by the prepare this press waited for was only just mounted too.
-          if (freshlyPrepared || inFlight !== null) throw new Error('Please enter your card details, then place your order.')
+          // rather than submit a blank card and relay Stripe's error for it. Its
+          // fields are built from the intent, and the intent is only made by this
+          // press, so the first press draws the card box and the second pays.
+          if (freshlyPrepared) throw new Error('Please enter your card details, then place your order.')
           // The same, for a card box drawn afresh because the order changed.
           if (changedSincePrepared) throw new Error('Your order has changed since you entered your card, so please enter your card details again, then place your order.')
           const stripe = stripeInstanceRef.current
@@ -839,6 +842,7 @@ export function CheckoutPaymentClient({ preview = false, paymentFields, heading 
             payer={payer}
             onError={setError}
             registerSubmit={(submit) => { moduleSubmitRef.current = submit }}
+            payOnProviderPage={payOnProviderPage}
           />
         )
       })()}
@@ -918,7 +922,7 @@ export function CheckoutPaymentClient({ preview = false, paymentFields, heading 
           screen to tick a box you can already see reads as nagging. */}
       {method && awaiting === 'details' && (
         <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.875rem', margin: 0 }}>
-          Fill in your contact and delivery details above and this payment method will be set up for you.
+          Fill in your contact and delivery details above, then place your order.
         </p>
       )}
       {/* Drawn in the review step, beside the button that pays - or here, when

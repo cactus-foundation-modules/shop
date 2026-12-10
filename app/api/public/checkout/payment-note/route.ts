@@ -6,6 +6,8 @@ import { resolveCartLines } from '@/modules/shop/lib/checkout'
 import { shopClosedResponse } from '@/modules/shop/lib/access'
 import { previewOrderPaymentNotes } from '@/modules/shop/lib/order-payment-state'
 import { CheckoutLinesSchema, checkoutLinesRefusal } from '@/modules/shop/lib/checkout-lines'
+import { getShopConfigCached } from '@/modules/shop/lib/config'
+import { manualPaymentInstructions } from '@/modules/shop/lib/payment-instructions'
 
 const Body = z.object({
   lines: CheckoutLinesSchema,
@@ -37,5 +39,13 @@ export async function POST(request: NextRequest) {
   const lines = await resolveCartLines(parsed.data.lines)
   const notes = await previewOrderPaymentNotes(parsed.data.paymentMethod, lines.filter((l) => l.available))
 
-  return NextResponse.json({ notes })
+  // Where to send the money, for bank transfer and cash. These used to arrive
+  // with the order-creating route's answer, which the checkout called the moment
+  // a method was picked - and so picking bank transfer, just to read the bank
+  // details, wrote a real order the shopper had never placed. Orders are now
+  // made only on "Place order", so the details come from here instead: they are
+  // the shop's own published wording and need no order to be shown.
+  const instructions = manualPaymentInstructions(parsed.data.paymentMethod, await getShopConfigCached())
+
+  return NextResponse.json({ notes, ...(instructions ? { instructions } : {}) })
 }

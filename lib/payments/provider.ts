@@ -22,6 +22,16 @@ export type ShpOrderDraft = {
   // Optional, and safely ignored: a provider that has not been taught about it
   // simply lands them on the confirmation page as it always did.
   returnPath?: string
+  // The shopper asked to pay on the provider's own page because its on-page
+  // fields would not load - an ad blocker, a slow connection, a script that
+  // never arrived. A provider that can take the payment either way hands back
+  // an `approvalUrl` when this is set, whatever its owner chose as the normal
+  // way of taking cards.
+  //
+  // Optional, and safely ignored by a provider that has not been taught it -
+  // which is exactly why the order-creating route will not send it to one that
+  // has not said so (see `redirectFallback` below).
+  preferRedirect?: boolean
 }
 
 export interface ShpPaymentProvider {
@@ -124,6 +134,15 @@ export interface ShpPaymentProvider {
   //     with settleOrderChargePayment instead of looking for an order - so a
   //     payment that finishes after the shopper has left is still recorded.
   settlesOrderCharges?: boolean
+  // Whether createIntent honours `preferRedirect` on the draft - that is, always
+  // hands back an `approvalUrl` when it is set. Opt-in, false when unset.
+  //
+  // The checkout's order-creating route refuses a fallback request for a
+  // provider that does not declare it, and does so BEFORE anything is written:
+  // an intent that came back without an approvalUrl would leave an order (or a
+  // checkout draft) behind that the shopper has no way of paying for, which is
+  // worse than telling them to choose another way to pay.
+  redirectFallback?: boolean
   // Module-contributed providers self-gate on their own env/settings so a method
   // can never reach checkout without being configured. Built-in providers are
   // gated by lib/env.ts instead; when unset the method is treated as available.

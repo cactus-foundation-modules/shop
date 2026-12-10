@@ -60,4 +60,20 @@ export type ShopCheckoutPaymentFieldsProps = {
   // needed are missing or invalid", which is a puzzling thing for a shopper to
   // be shown about a card they filled in correctly.
   registerSubmit: (submit: ((config: Record<string, unknown>) => Promise<unknown>) | null) => void
+  // The way out for fields that will not load. A provider whose on-page fields
+  // never appear - an ad blocker, a slow connection, the provider's script
+  // refusing to arrive - may call this to have shop start the order again as a
+  // redirect payment and send the shopper to the provider's own page to pay
+  // there. Shop asks the order-creating route with `handover: true`, and the
+  // provider's createIntent hands back the page to go to.
+  //
+  // It never rejects. Anything that stops it - details still to fill in, a box
+  // still to tick, the route saying no - lands on the checkout's own error
+  // line, and the promise simply resolves without the page having moved, so a
+  // button that called it can be pressed again.
+  //
+  // Only a provider that declares `redirectFallback` on its payment provider
+  // should ever call it: the route refuses it for any other. Optional, so an
+  // older shop simply does not hand it over and the fields offer nothing.
+  payOnProviderPage?: () => Promise<void>
 }
