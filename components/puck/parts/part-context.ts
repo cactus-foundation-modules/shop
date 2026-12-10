@@ -95,6 +95,10 @@ export type CardBadge = {
 // once by the injector so each part stays a dumb view of already-loaded data.
 export type DetailPartContext = {
   product: ShpProduct
+  /** The heading's chosen-values line. `choice` is what it shows ("Tansy
+   *  Purple, With arms"), null on the bare listing; `base` and `pageTitle` let
+   *  the variation picker rewrite it and the tab title on the client. */
+  titleLine?: { slug: string; choice: string | null; base: string; pageTitle: string } | null
   images: PartImage[]
   currencySymbol: string
   tagSlugs: string[]

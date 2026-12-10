@@ -129,7 +129,11 @@ export function useConfirm(): [ConfirmFn, ReactNode] {
 
 // --- Prompt ----------------------------------------------------------------
 
-type PromptOptions = { title?: string; message?: string; defaultValue?: string; confirmLabel?: string; placeholder?: string }
+type PromptOptions = {
+  title?: string; message?: string; defaultValue?: string; confirmLabel?: string; placeholder?: string
+  /** Let the box be confirmed empty: resolves '' (Cancel still resolves null). */
+  allowEmpty?: boolean
+}
 
 export function usePrompt(): [(opts: PromptOptions | string) => Promise<string | null>, ReactNode] {
   const [state, setState] = useState<{ opts: PromptOptions; resolve: (v: string | null) => void } | null>(null)
@@ -148,7 +152,8 @@ export function usePrompt(): [(opts: PromptOptions | string) => Promise<string |
 
   function submit() {
     const trimmed = value.trim()
-    settle(trimmed === '' ? null : trimmed)
+    if (trimmed === '' && !state?.opts.allowEmpty) { settle(null); return }
+    settle(trimmed)
   }
 
   useEffect(() => { if (state) inputRef.current?.focus() }, [state])
@@ -168,7 +173,7 @@ export function usePrompt(): [(opts: PromptOptions | string) => Promise<string |
       />
       <div style={actionsStyle}>
         <button type="button" className="btn btn-secondary" onClick={() => settle(null)}>Cancel</button>
-        <button type="button" className="btn btn-primary" disabled={value.trim() === ''} onClick={submit}>{state.opts.confirmLabel ?? 'Save'}</button>
+        <button type="button" className="btn btn-primary" disabled={value.trim() === '' && !state.opts.allowEmpty} onClick={submit}>{state.opts.confirmLabel ?? 'Save'}</button>
       </div>
     </Dialog>
   ) : null

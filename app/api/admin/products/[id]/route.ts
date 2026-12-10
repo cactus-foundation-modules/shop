@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { requireShopUser } from '@/modules/shop/lib/access'
 import {
-  getProductById, updateProduct, deleteProduct, getProductMedia, getProductCategoryIds, getProductTagIds, getProductCollectionIds,
+  getProductById, updateProduct, getProductMedia, getProductCategoryIds, getProductTagIds, getProductCollectionIds,
   setProductMedia, setProductCategories, setProductTags, setProductCollections,
   getManualRelatedProducts, getManualUpsellProducts, getAutoExcludedIds,
 } from '@/modules/shop/lib/db'
@@ -11,12 +11,7 @@ import { slugify, ensureUniqueProductSlug } from '@/modules/shop/lib/slug'
 import { maybeTriggerBackInStock } from '@/modules/shop/lib/back-in-stock-trigger'
 import { finishProductMediaMove, reorganiseProductMedia } from '@/modules/shop/lib/media/product-media'
 import { FaqSetBodySchema } from '@/modules/shop/lib/faq'
-import {
-  collectProductRedirectSlugs,
-  parseDeleteRedirectTarget,
-  recordProductSlugRedirectTarget,
-} from '@/modules/shop/lib/db/slug-redirects'
-import { getProductBySlug } from '@/modules/shop/lib/db/products'
+import { checkDeleteRedirect, deleteProductsWithRedirect } from '@/modules/shop/lib/db/slug-redirects'
 import { kitsUsingProducts } from '@/modules/shop/lib/db/product-components'
 import { PRODUCT_MAX_MEDIA, PRODUCT_MAX_TAXONOMY_IDS, formatLimit } from '@/modules/shop/lib/admin-input-limits'
 
@@ -226,21 +221,8 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     redirectTo = parsed.data.redirectTo
   }
 
-  const redirectTarget = parseDeleteRedirectTarget(redirectTo ?? undefined)
-  if (redirectTo?.trim() && !redirectTarget) {
-    return NextResponse.json({ error: 'Redirect must be a path starting with / or another product\'s web address (letters, numbers and hyphens).' }, { status: 400 })
-  }
-  if (redirectTarget && 'productSlug' in redirectTarget) {
-    const dest = await getProductBySlug(redirectTarget.productSlug)
-    if (!dest) {
-      return NextResponse.json({ error: 'No product found at that web address.' }, { status: 404 })
-    }
-    if (dest.id === id) {
-      return NextResponse.json({ error: 'A product cannot redirect to itself.' }, { status: 400 })
-    }
-  }
-
-  const slugsToForward = redirectTarget ? await collectProductRedirectSlugs(id) : []
+  const checked = await checkDeleteRedirect(redirectTo, [id])
+  if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: checked.status })
 
   // A part of a kit cannot be deleted from under it: the kit would go on looking
   // available with nothing to build it from.
@@ -250,14 +232,11 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     return NextResponse.json({ error: `This is a part of ${names}${usedBy.length > 3 ? ' and others' : ''}. Take it out of ${usedBy.length === 1 ? 'that' : 'those'} first.` }, { status: 409 })
   }
 
+  // With no redirect named, nothing is written here and the old address is NOT
+  // left dead: the delete trigger (migration 087) forwards it, and every
+  // variation child's, to the default the delete dialog showed the owner.
   try {
-    if (redirectTarget && slugsToForward.length > 0) {
-      await recordProductSlugRedirectTarget(
-        slugsToForward,
-        'path' in redirectTarget ? redirectTarget : { productSlug: redirectTarget.productSlug },
-      )
-    }
-    await deleteProduct(id)
+    await deleteProductsWithRedirect([id], checked.target)
   } catch (err) {
     // A product still tied to another module's data (e.g. it backs live product
     // options) can refuse to delete. Say so plainly rather than 500-ing.

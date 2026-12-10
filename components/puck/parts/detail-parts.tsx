@@ -516,6 +516,8 @@ export const shopDetailBadgesPuckRscComponent = { ...shopDetailBadgesPuckCompone
 // keyboard focus. Colours are currentColor rather than a token so the link
 // tracks whatever colour the heading itself has been given.
 const titleCss = `.spd-title{font-family:var(--display-family,Georgia,serif);font-weight:600;font-size:34px;line-height:1.2;margin:6px 0;color:var(--color-fg);scroll-margin-top:calc(var(--spd-header-h,72px) + var(--spd-tabnav-h,0px) + 16px)}
+.spd-title-choice{display:block;font-family:var(--body-family,inherit);font-weight:400;font-size:.55em;line-height:1.3;margin-top:4px;color:var(--color-text-muted,var(--color-fg))}
+.spd-title-choice[hidden]{display:none}
 .spd-title-edit{color:inherit;text-decoration:none}
 .spd-title-edit:hover,.spd-title-edit:focus-visible{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:5px}
 .spd-title-edit svg{width:.48em;height:.48em;margin-left:.28em;vertical-align:middle;opacity:.3;transition:opacity .15s ease}
@@ -595,6 +597,24 @@ export function ShopDetailTitleRsc(props: TitleProps) {
             </a>
           )
           : _ctx.product.name}
+        {/* The chosen values, on a published variation's own address: part of
+            the heading so the first HTML response names this variation. Always
+            present (hidden when empty) so the variation picker can keep it in
+            step as the shopper changes options - see shop-variations'
+            use-variation-selection.ts, which finds it by this attribute. */}
+        {_ctx.titleLine
+          ? (
+            <span
+              className="spd-title-choice"
+              data-spd-title-choice={_ctx.titleLine.slug}
+              data-spd-title-base={_ctx.titleLine.base}
+              data-spd-title-page={_ctx.titleLine.pageTitle}
+              hidden={!_ctx.titleLine.choice}
+            >
+              {_ctx.titleLine.choice ?? ''}
+            </span>
+          )
+          : null}
       </h1>
     </>
   )

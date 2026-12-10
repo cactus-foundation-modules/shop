@@ -12,6 +12,12 @@ import { resolveProductSocialImage } from '@/modules/shop/lib/product-social-ima
 import { rememberProductPageSearchParams, type ProductPageSearchParams } from '@/modules/shop/lib/product-page-params'
 import { productUrl } from '@/modules/shop/lib/product-url'
 import { resolveProductCanonicalQuery } from '@/modules/shop/lib/product-canonical'
+import { publishedVariationLabels, resolveSelectedVariation } from '@/modules/shop/lib/product-selected-variation'
+import { variationDescription, variationTitle } from '@/modules/shop/lib/variation-seo'
+import { makeGrossAdjuster, resolveTaxDisplay } from '@/modules/shop/lib/tax-display'
+import { formatMoney } from '@/modules/shop/lib/money'
+import { resolveShopCommerceMode } from '@/modules/shop/lib/commerce-mode'
+import { stripHtmlToPlainText } from '@/modules/shop/lib/strip-html'
 import { getProductUrlStyle } from '@/modules/shop/lib/product-url-server'
 import { shopClaimsRootSlug } from '@/modules/shop/lib/root-slug'
 import { getShopGate } from '@/modules/shop/lib/access'
@@ -96,6 +102,27 @@ async function canonicalUrl(product: ShpProduct, siteUrl: string, searchParams: 
   return query ? `${base}?${query}` : base
 }
 
+// The title and description of a published variation of `product`, or null
+// where this request names none (lib/product-selected-variation.ts). The price
+// is the one a shopper pays, on the side of tax the structured data publishes.
+async function variationWords(product: ShpProduct): Promise<{ title: string; description: string } | null> {
+  const selected = await resolveSelectedVariation(product)
+  const labels = publishedVariationLabels(selected)
+  if (!selected || !labels) return null
+  const [config, taxDisplay, commerce] = await Promise.all([getShopConfigCached(), resolveTaxDisplay(), resolveShopCommerceMode()])
+  const grossAdjust = makeGrossAdjuster(taxDisplay, product.taxClassId)
+  const price = commerce.hidePrices ? null : formatMoney(grossAdjust ? grossAdjust(selected.price) : selected.price, config.currencySymbol)
+  return {
+    title: variationTitle(product.metaTitle || product.name, labels),
+    description: variationDescription({
+      labels,
+      price,
+      sku: selected.sku ?? null,
+      listingText: stripHtmlToPlainText(product.metaDescription || product.shortDescription || product.description || ''),
+    }),
+  }
+}
+
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { slug } = await params
   // A closed shop must not publish its product names either, so the title is
@@ -119,9 +146,16 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const { product: visible, draftPreview } = resolved
   if ((await getProductPageStockGate(visible.id)).notFound) return {}
   const isDirectListing = found && found.id === visible.id && found.status === 'ACTIVE' && !found.catalogueHidden
-  const title =
+  const listingTitle =
     isDirectListing || draftPreview ? visible.metaTitle || visible.name : found?.name || visible.metaTitle || visible.name
-  const description = visible.metaDescription || visible.shortDescription || undefined
+  const listingDescription = visible.metaDescription || visible.shortDescription || undefined
+  // A published variation of this listing (its own address in the sitemap, its
+  // own canonical) describes itself by its choices, so it is not read as a copy
+  // of the listing. Only on the listing's own address: a partial selection, the
+  // bare listing and a variation's own child slug all keep the listing's words.
+  const variation = isDirectListing ? await variationWords(visible) : null
+  const title = variation?.title ?? listingTitle
+  const description = variation?.description ?? listingDescription
   const siteUrl = getSiteUrlOrNull()
   const draftRobots = draftPreview ? { robots: { index: false, follow: false } as const } : {}
   if (isDirectListing || draftPreview) {

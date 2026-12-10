@@ -44,31 +44,75 @@ export async function recordCategorySlugRedirect(fromSlug: string, toSlug: strin
   })
 }
 
-/** Send every listed old slug to the same place (delete and merge flows). */
-export async function recordCategorySlugRedirectTarget(
-  fromSlugs: readonly string[],
-  target: { categorySlug: string } | { path: string },
-): Promise<void> {
+type CategoryTarget = { categorySlug: string } | { path: string }
+
+// Both an interactive transaction's handle and the client itself satisfy this.
+type Tx = Pick<typeof prisma, '$executeRaw'>
+
+/** Every listed old slug -> one place, set-based, chains flattened. */
+async function writeCategoryRedirectRows(tx: Tx, fromSlugs: readonly string[], target: CategoryTarget): Promise<void> {
   const unique = [...new Set(fromSlugs.map((s) => s.trim()).filter(Boolean))]
   if (unique.length === 0) return
 
   if ('path' in target) {
     const path = target.path.trim()
     if (!path.startsWith('/')) return
-    for (const slug of unique) {
-      await prisma.$executeRaw`
-        INSERT INTO "shp_category_slug_redirects" ("slug", "target_slug", "target_path")
-        VALUES (${slug}, NULL, ${path})
-        ON CONFLICT ("slug") DO UPDATE
-        SET "target_slug" = NULL, "target_path" = EXCLUDED."target_path"
-      `
-    }
+    await tx.$executeRaw`
+      UPDATE "shp_category_slug_redirects"
+      SET "target_slug" = NULL, "target_path" = ${path}
+      WHERE "target_slug" = ANY(${unique}::text[])
+    `
+    await tx.$executeRaw`
+      INSERT INTO "shp_category_slug_redirects" ("slug", "target_slug", "target_path")
+      SELECT s, NULL, ${path} FROM unnest(${unique}::text[]) AS s
+      ON CONFLICT ("slug") DO UPDATE
+      SET "target_slug" = NULL, "target_path" = EXCLUDED."target_path"
+    `
     return
   }
 
-  const toSlug = target.categorySlug.trim()
-  if (!toSlug) return
-  for (const from of unique) await recordCategorySlugRedirect(from, toSlug)
+  const to = target.categorySlug.trim()
+  if (!to) return
+  const from = unique.filter((s) => s !== to)
+  if (from.length === 0) return
+  await tx.$executeRaw`
+    UPDATE "shp_category_slug_redirects"
+    SET "target_slug" = ${to}, "target_path" = NULL
+    WHERE "target_slug" = ANY(${from}::text[])
+  `
+  await tx.$executeRaw`DELETE FROM "shp_category_slug_redirects" WHERE "slug" = ${to}`
+  await tx.$executeRaw`
+    INSERT INTO "shp_category_slug_redirects" ("slug", "target_slug", "target_path")
+    SELECT s, ${to}, NULL FROM unnest(${from}::text[]) AS s
+    ON CONFLICT ("slug") DO UPDATE
+    SET "target_slug" = EXCLUDED."target_slug", "target_path" = NULL
+  `
+}
+
+/** Send every listed old slug to the same place (delete and merge flows). */
+export async function recordCategorySlugRedirectTarget(
+  fromSlugs: readonly string[],
+  target: CategoryTarget,
+): Promise<void> {
+  await prisma.$transaction(async (tx) => { await writeCategoryRedirectRows(tx, fromSlugs, target) })
+}
+
+/**
+ * Delete a category and its sub-tree (parent_id ON DELETE CASCADE), forwarding
+ * every old address to `target` when the owner named one. With no target the
+ * delete trigger (shop migration 087) sends each to the deleted category's
+ * parent page, or /shop for a top-level one.
+ *
+ * The rows go in first and both happen in one transaction: the explicit choice
+ * is then already there when the trigger looks, and a delete that fails leaves
+ * nothing behind.
+ */
+export async function deleteCategoryWithRedirect(categoryId: string, target: CategoryTarget | null): Promise<void> {
+  const slugs = target ? await collectCategoryRedirectSlugs(categoryId) : []
+  await prisma.$transaction(async (tx) => {
+    if (target && slugs.length > 0) await writeCategoryRedirectRows(tx, slugs, target)
+    await tx.$executeRaw`DELETE FROM "shp_categories" WHERE "id" = ${categoryId}`
+  }, { timeout: 30_000 })
 }
 
 /** This category's slug and every sub-category's, since deleting one deletes the sub-tree. */

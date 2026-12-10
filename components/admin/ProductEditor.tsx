@@ -6,6 +6,7 @@ import { UnsavedChangesModal } from '@/components/admin/UnsavedChangesModal'
 import { useUnsavedChanges } from '@/components/admin/useUnsavedChanges'
 import { useAdminPath } from '@/components/admin/AdminPathContext'
 import { useConfirm, useAlert, usePrompt } from '@/modules/shop/components/admin/dialogs'
+import { askSingleDeleteRedirect } from '@/modules/shop/components/admin/delete-redirect-prompt'
 import {
   ProductEditorRegistryProvider,
   ProductEditorSaveTickProvider,
@@ -408,12 +409,8 @@ export function ProductEditor({ productId, extraTabs = [], mediaSections = [], i
       message: `"${name}" will be permanently removed. Any orders that included it keep their history.`,
       confirmLabel: 'Delete',
     }))) return
-    const redirectTo = await prompt({
-      title: 'Redirect the old link?',
-      message: 'Optional. Send visitors to another product\'s web address, or a page on your site starting with /. Click Cancel on this box to delete without a redirect.',
-      placeholder: 'e.g. green-office-chairs or /shop/categories/chairs',
-      confirmLabel: 'Continue',
-    })
+    const redirectTo = await askSingleDeleteRedirect(prompt, productId)
+    if (redirectTo === undefined) return
     const res = await fetch(`/api/m/shop/admin/products/${productId}`, {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },

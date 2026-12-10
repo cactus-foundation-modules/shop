@@ -13,6 +13,7 @@ import { useCurrencySymbol } from '@/modules/shop/components/admin/use-currency-
 import { useProductUrlStyle } from '@/modules/shop/components/admin/use-product-url-style'
 import { productHref } from '@/modules/shop/lib/product-url'
 import { usePrompt, useConfirm, useAlert } from '@/modules/shop/components/admin/dialogs'
+import { askBulkDeleteRedirect, askSingleDeleteRedirect } from '@/modules/shop/components/admin/delete-redirect-prompt'
 
 type ProductRow = {
   id: string; name: string; slug: string; type: string; status: string
@@ -190,14 +191,20 @@ export function ProductsScreen({ toolbarExtras }: {
       message: `"${p.name}" will be permanently removed. Any orders that included it keep their history.`,
       confirmLabel: 'Delete',
     }))) return
+    const redirectTo = await askSingleDeleteRedirect(promptText, p.id)
+    if (redirectTo === undefined) return
     setBusy(true)
-    const res = await fetch(`/api/m/shop/admin/products/${p.id}`, { method: 'DELETE' })
+    const res = await fetch(`/api/m/shop/admin/products/${p.id}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ redirectTo }),
+    })
     setBusy(false)
     if (res.ok) refresh()
     else await alert(((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'Could not delete the product.')
   }
 
-  async function runBulk(body: { action: 'delete' } | { action: 'status'; status: string }) {
+  async function runBulk(body: { action: 'delete'; redirectTo: string | null } | { action: 'status'; status: string }) {
     const ids = [...selected]
     setBusy(true)
     const res = await fetch('/api/m/shop/admin/products/bulk', {
@@ -216,7 +223,9 @@ export function ProductsScreen({ toolbarExtras }: {
       message: 'They will be permanently removed. Any orders that included them keep their history.',
       confirmLabel: 'Delete',
     }))) return
-    await runBulk({ action: 'delete' })
+    const redirectTo = await askBulkDeleteRedirect(promptText, n)
+    if (redirectTo === undefined) return
+    await runBulk({ action: 'delete', redirectTo })
   }
 
   function toggle(id: string) {

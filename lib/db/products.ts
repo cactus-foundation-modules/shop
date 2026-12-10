@@ -910,7 +910,10 @@ export async function deleteProduct(id: string): Promise<void> {
 
 // Delete several products at once. Order-line history survives (the
 // shp_order_items FK is ON DELETE SET NULL); media, categories, tags,
-// collections, back-in-stock subs and recommendation links cascade.
+// collections, back-in-stock subs and recommendation links cascade. Each old
+// address is forwarded by the delete trigger (migration 087) unless something
+// already wrote a redirect for it; to send a batch somewhere chosen, use
+// deleteProductsWithRedirect in slug-redirects.ts instead.
 export async function bulkDeleteProducts(ids: string[]): Promise<number> {
   if (ids.length === 0) return 0
   return prisma.$executeRaw`DELETE FROM "shp_products" WHERE "id" IN (${Prisma.join(ids)})`

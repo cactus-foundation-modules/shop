@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { requireShopUser } from '@/modules/shop/lib/access'
-import { getCategoryById, getCategoryBySlug, updateCategory, deleteCategory, categoryReparentWouldCycle } from '@/modules/shop/lib/db'
+import { getCategoryById, getCategoryBySlug, updateCategory, categoryReparentWouldCycle } from '@/modules/shop/lib/db'
 import { findMediaDrift } from '@/modules/shop/lib/media/refile'
 import { fileCategoryImage } from '@/modules/shop/lib/media/category-media'
 import { slugify, ensureUniqueCategorySlug } from '@/modules/shop/lib/slug'
@@ -9,8 +9,8 @@ import { FaqSetBodySchema } from '@/modules/shop/lib/faq'
 import {
   collectCategoryRedirectSlugs,
   parseCategoryRedirectTarget,
+  deleteCategoryWithRedirect,
   recordCategorySlugRedirect,
-  recordCategorySlugRedirectTarget,
 } from '@/modules/shop/lib/db/category-slug-redirects'
 
 const Body = z.object({
@@ -102,7 +102,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   const { id } = await params
 
   // Optional: where the old address should send people. Another category's slug
-  // or a path on the site. A request with no body deletes without one, as before.
+  // or a path on the site. Left out, it goes to the parent category's page.
   let redirectTo: string | null | undefined
   const raw = await request.text()
   if (raw.trim()) {
@@ -129,8 +129,9 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   }
 
   // Cascades the whole sub-tree (parent_id ON DELETE CASCADE). Products keep
-  // existing; they just lose their filing under these categories.
-  await deleteCategory(id)
-  if (redirectTarget && slugsToForward.length > 0) await recordCategorySlugRedirectTarget(slugsToForward, redirectTarget)
+  // existing; they just lose their filing under these categories. With no
+  // redirect named, the delete trigger (migration 087) forwards every old
+  // address to the parent category's page, or /shop, so none goes dead.
+  await deleteCategoryWithRedirect(id, redirectTarget)
   return NextResponse.json({ success: true })
 }

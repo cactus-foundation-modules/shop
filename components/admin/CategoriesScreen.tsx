@@ -405,14 +405,20 @@ export function CategoriesScreen() {
       ? `"${cat.name}" and its ${childCount} sub-categor${childCount === 1 ? 'y' : 'ies'} will be removed. Any products filed in them stay in your catalogue - they just lose this filing.`
       : `"${cat.name}" will be removed. Any products filed in it stay in your catalogue - they just lose this filing.`
     if (!(await confirm({ title: 'Delete category?', message }))) return
-    // Optional forwarding address, the same offer a deleted product gets: the
-    // old link sends people somewhere sensible rather than to "not found".
-    const redirectTo = await promptText({
-      title: 'Redirect the old link?',
-      message: 'Optional. Send visitors to another category\'s web address, or a page on your site starting with /. Click Cancel on this box to delete without a redirect.',
+    // Where the old link goes. Pre-filled with the default the database applies
+    // when nothing is named (shop migration 087): the parent category's page,
+    // or the shop's front page for a top-level one. Cancel keeps the category.
+    const parent = cat.parentId ? categories.find((c) => c.id === cat.parentId) : undefined
+    const answer = await promptText({
+      title: 'Where should the old link go?',
+      message: `Visitors to the old address${childCount > 0 ? ', and to its sub-categories,' : ''} will go to ${parent ? `the ${parent.name} category page` : 'the shop\'s front page'}. To send them somewhere else, enter another category's web address or a page on your site starting with /. Leave it empty to use that default.`,
+      defaultValue: parent ? parent.slug : '/shop',
       placeholder: 'e.g. office-chairs or /shop/collections/leather-office-chairs',
-      confirmLabel: 'Continue',
+      confirmLabel: 'Delete',
+      allowEmpty: true,
     })
+    if (answer === null) return
+    const redirectTo = answer === '' ? null : answer
     const res = await fetch(`/api/m/shop/admin/categories/${cat.id}`, {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },

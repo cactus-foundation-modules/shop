@@ -16,6 +16,7 @@ const CATEGORY_PAGE_SIZE = 60
 const GRID_COLUMNS = 3
 import { getShopConfigCached } from '@/modules/shop/lib/config'
 import { resolveCategorySlugRedirect } from '@/modules/shop/lib/db/category-slug-redirects'
+import { categorySearchParams, resolveCategoryCanonical } from '@/modules/shop/lib/category-canonical'
 import { pageFromParams, pageTitleSuffix } from '@/modules/shop/lib/page-href'
 import { getShopBreakpoints } from '@/modules/shop/lib/breakpoints'
 import { getShopGate } from '@/modules/shop/lib/access'
@@ -39,10 +40,15 @@ import { CactusRender } from '@/lib/puck/CactusRender'
 
 export async function generateMetadata({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }): Promise<Metadata> {
   const { slug } = await params
-  const page = pageFromParams(await searchParams)
+  const sp = await searchParams
+  const page = pageFromParams(sp)
   if ((await getShopGate()).blocked) return {}
   const category = await getCategoryBySlug(slug)
   if (!category) return {}
+  // Normally the bare category (core fills that in from the path). A module
+  // that has published this exact filtered view as a page of its own names
+  // that page instead - see lib/category-canonical.ts.
+  const published = await resolveCategoryCanonical(category.slug, categorySearchParams(sp))
   // The short blurb before the long one: a meta description is a one-liner, and
   // the long description may now be a builder document with no plain text at all.
   const title = (category.metaTitle || category.name) + pageTitleSuffix(page)
@@ -52,14 +58,16 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
   // for what it settles on when nobody has chosen one.
   const siteUrl = getSiteUrlOrNull()
   const image = absoluteSocialImageUrl(await resolveCategorySocialImage(category), siteUrl)
+  const canonical = siteUrl && published ? `${siteUrl}${published.canonicalPath}` : null
   return {
     title,
     description,
+    ...(canonical ? { alternates: { canonical } } : {}),
     openGraph: {
       title,
       description,
       type: 'website',
-      ...(siteUrl ? { url: `${siteUrl}/shop/categories/${category.slug}` } : {}),
+      ...(siteUrl ? { url: canonical ?? `${siteUrl}/shop/categories/${category.slug}` } : {}),
       ...(image ? { images: [{ url: image, alt: category.name }] } : {}),
     },
     ...(image ? { twitter: { card: 'summary_large_image' as const } } : {}),
@@ -94,6 +102,11 @@ export default async function ShopCategoryPage({ params, searchParams }: { param
     }
     notFound()
   }
+
+  // The owner can ask for a filtered view that a module publishes as its own
+  // page to send the shopper there rather than only naming it as canonical.
+  const published = await resolveCategoryCanonical(category.slug, categorySearchParams(await searchParams))
+  if (published?.redirectTo) permanentRedirect(published.redirectTo)
 
   const layout = await resolveThemeLayout('shopCategory', { moduleName: 'shop', slug: category.slug })
   if (layout?.builderData) {

@@ -31,7 +31,8 @@ import { buildProductJsonLd, capVariantMembers, type ShopProductVariantInput, ty
 import { resolveVariantGroup } from '@/modules/shop/lib/product-variant-group'
 import { hidesOutOfStockFromShoppers } from '@/modules/shop/lib/stock-visibility'
 import { resolveMerchantFacts } from '@/modules/shop/lib/merchant-facts'
-import { resolveSelectedVariation } from '@/modules/shop/lib/product-selected-variation'
+import { publishedVariationLabels, resolveSelectedVariation } from '@/modules/shop/lib/product-selected-variation'
+import { variationDisplayName, variationTitle } from '@/modules/shop/lib/variation-seo'
 import { resolveProductDeliveryOptions } from '@/modules/shop/lib/detail-delivery'
 import { resolveProductRating } from '@/modules/shop/lib/detail-rating'
 import { productUrl } from '@/modules/shop/lib/product-url'
@@ -408,18 +409,19 @@ export async function ShopProductDetailRsc(props: ShopProductDetailProps) {
     }
   })
 
+  // A published variation goes by its own name and code (lib/variation-seo.ts),
+  // matching its title tag; anything else is the listing.
+  const variationLabels = publishedVariationLabels(selectedVariation)
   const jsonLd = buildProductJsonLd({
-    name: product.name,
+    name: variationLabels ? variationDisplayName(product.name, variationLabels) : product.name,
     description: stripHtmlToPlainText(product.shortDescription ?? product.description ?? '') || undefined,
     images: markupImages,
     url: markupUrl,
-    // The listing's own code, and only on the listing. A combination is a
-    // different row with a different code, and this payload does not carry it -
-    // it is a staff reference and never reaches a shopper's render - so rather
-    // than label one chair with its range's code, a named combination publishes
-    // no `sku` at all. Its manufacturer part number still travels, in the
-    // identifiers below, and that is what a shopping channel matches on.
-    sku: selectedVariation ? null : product.sku,
+    // The listing's own code on the listing; a named combination's OWN code,
+    // read from its row by the provider, where it has one - never the range's
+    // code on one chair. Its manufacturer part number travels too, in the
+    // identifiers below, which is what a shopping channel matches on.
+    sku: selectedVariation ? selectedVariation.sku ?? null : product.sku,
     currency: config.currency,
     availability: offerAvailability,
     ...(selectedVariation
@@ -511,8 +513,23 @@ export async function ShopProductDetailRsc(props: ShopProductDetailProps) {
     })
   }
 
+  const titleLine = (): DetailPartContext['titleLine'] => {
+    const base = product.metaTitle || product.name
+    const choice = (selectedVariation?.valueLabels ?? []).map((l) => l.trim()).filter(Boolean).join(', ')
+    return {
+      slug: product.slug,
+      choice: choice || null,
+      base,
+      // Exactly what the page's metadata put in the title tag on its own address.
+      pageTitle: variationLabels ? variationTitle(base, variationLabels) : base,
+    }
+  }
+
   const ctx: DetailPartContext = {
     product,
+    // The chosen values under the heading, in the first HTML response, and
+    // what the variation picker needs to keep it and the tab title in step.
+    titleLine: titleLine(),
     images,
     currencySymbol: config.currencySymbol,
     commerce,

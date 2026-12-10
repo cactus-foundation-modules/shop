@@ -26,6 +26,7 @@
 // Pattern-copy of lib/product-canonical.ts: providers are discovered through the
 // active modules' manifests and the generated moduleExtensionPointComponents
 // map, and `resolve` MUST be server-safe.
+import { cache } from 'react'
 import { getInstalledManifests } from '@/lib/modules/live-status'
 import type { ShpProduct } from '@/modules/shop/lib/types'
 
@@ -52,6 +53,15 @@ export type ShopSelectedVariation = {
   /** Its own photographs, in gallery order, primary first. Possibly relative -
    *  absolutising is the caller's job, as it is everywhere else media travels. */
   imageUrls: string[]
+  /** Its own code, where it has one. Optional so an older provider still fits;
+   *  absent reads as none. */
+  sku?: string | null
+  /** The chosen values' labels in the listing's display order ("Tansy Purple",
+   *  "With arms"), spelled from the variation's own values so an alias folds
+   *  onto the canonical spelling. The heading shows them; where `canonicalQuery`
+   *  is also given, the page's title, description and structured-data name
+   *  follow too (lib/variation-seo.ts). Absent or empty, the listing's words. */
+  valueLabels?: string[]
 }
 
 export type ShopSelectedVariationProvider = {
@@ -78,7 +88,7 @@ const POINT = 'shop.product-selected-variation'
  * describing the listing beats a 500, and the listing was the answer on every
  * shop until this shipped.
  */
-export async function resolveSelectedVariation(product: ShpProduct): Promise<ShopSelectedVariation | null> {
+async function resolveUncached(product: ShpProduct): Promise<ShopSelectedVariation | null> {
   // Dynamic on purpose, as everywhere else in this module that reads the
   // registry: a static edge from here closes an import cycle through the
   // registry's own contributed components. See scripts/check-import-cycles.mjs.
@@ -105,4 +115,27 @@ export async function resolveSelectedVariation(product: ShpProduct): Promise<Sho
     }
   }
   return null
+}
+
+/** Once per request per product: the page's metadata and its detail block
+ *  both ask, and the answer cannot differ between them. Keyed on the id, since
+ *  the two hold different copies of the product row. */
+const requestMemo = cache(() => new Map<string, Promise<ShopSelectedVariation | null>>())
+
+export function resolveSelectedVariation(product: ShpProduct): Promise<ShopSelectedVariation | null> {
+  const memo = requestMemo()
+  const hit = memo.get(product.id)
+  if (hit) return hit
+  const value = resolveUncached(product)
+  memo.set(product.id, value)
+  return value
+}
+
+/** The value labels to describe this page by, or null where the page should
+ *  describe itself as the listing: no combination named, or one the module
+ *  does not publish an address for. */
+export function publishedVariationLabels(selected: ShopSelectedVariation | null): string[] | null {
+  if (!selected?.canonicalQuery) return null
+  const labels = (selected.valueLabels ?? []).map((l) => l.trim()).filter(Boolean)
+  return labels.length > 0 ? labels : null
 }
