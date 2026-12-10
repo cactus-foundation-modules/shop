@@ -203,13 +203,27 @@ export function clearCart(): void {
   persist([])
 }
 
+// Whether a `storage` event (another tab writing) is about the basket. The
+// browser fires that event for EVERY key on the origin - the sync stamp, the
+// placed-order note, anything another module keeps - and treating all of them as
+// "the basket changed" set open tabs echoing each other: a save in one tab wrote
+// its sync stamp, every other tab took that for a basket change and saved too,
+// which wrote another stamp, and round it went until the rate limit stopped it.
+// A null key is `localStorage.clear()`, which does take the basket with it.
+export function isCartStorageEvent(event: Pick<StorageEvent, 'key'>): boolean {
+  return event.key === null || event.key === STORAGE_KEY
+}
+
 export function subscribeCart(callback: () => void): () => void {
   ensureCartSync()
+  const onStorage = (event: StorageEvent) => {
+    if (isCartStorageEvent(event)) callback()
+  }
   window.addEventListener(CART_EVENT, callback)
-  window.addEventListener('storage', callback)
+  window.addEventListener('storage', onStorage)
   return () => {
     window.removeEventListener(CART_EVENT, callback)
-    window.removeEventListener('storage', callback)
+    window.removeEventListener('storage', onStorage)
   }
 }
 

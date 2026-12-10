@@ -66,6 +66,17 @@ let pending = false
 let pushTimer: ReturnType<typeof setTimeout> | null = null
 let lastPullAt = 0
 let inFlight: Promise<void> | null = null
+// The basket the server is known to hold, as the JSON its lines serialise to:
+// set by a successful push, by adopting the server's own lines, and by a pull
+// that finds the two already level. A change event that leaves the
+// basket exactly as this says has nothing to send. Without it, anything that
+// fired the event without changing a line - another tab saving the same basket,
+// say - cost a write, and a write is what set the open tabs off echoing each
+// other (see isCartStorageEvent in cart.ts). '' until the first sync.
+let syncedLines = ''
+// Pushes still on their way. While one is, the server is about to hold
+// something other than syncedLines, so nothing is skipped against it.
+let pushesInFlight = 0
 
 function readLocal(key: string): string {
   try {
@@ -105,14 +116,24 @@ export function mergeCarts(local: CartLine[], server: CartLine[]): CartLine[] {
 // every pull would schedule a push of what we were just handed.
 let applying = false
 
-function adopt(lines: CartLine[], stamp: string): void {
+function adopt(lines: CartLine[], stamp: string, fromServer = true): void {
   applying = true
   try {
     applyServerCart(lines)
   } finally {
     applying = false
   }
+  // Only a basket the server handed over is known to be there. A merge is
+  // adopted locally first and pushed straight after; until that push lands it
+  // is not the server's.
+  if (fromServer) syncedLines = JSON.stringify(lines)
   writeLocal(STAMP_KEY, stamp)
+}
+
+/** Whether a basket is the one the server already holds, so pushing it again
+ *  would change nothing. Exported for the tests. */
+export function matchesLastSync(lines: CartLine[], synced: string): boolean {
+  return synced !== '' && JSON.stringify(lines) === synced
 }
 
 function endpointFor(m: Mode): string {
@@ -129,6 +150,7 @@ async function push(): Promise<void> {
   if (mode === 'unknown') return
   const at = mode
   const lines = getCart()
+  pushesInFlight++
   try {
     const res = await fetch(endpointFor(at), {
       method: 'PUT',
@@ -142,21 +164,39 @@ async function push(): Promise<void> {
     // the shopper is looking at it - and let the next pull sort out who owns it.
     if (res.status === 401 || res.status === 409) {
       mode = 'unknown'
+      // Whatever the old endpoint held says nothing about the next one.
+      syncedLines = ''
       return
     }
     if (!res.ok) return
     const data = (await res.json()) as { updatedAt?: string }
+    syncedLines = JSON.stringify(lines)
     if (data?.updatedAt) writeLocal(STAMP_KEY, data.updatedAt)
     writeLocal(OWNER_KEY, ownerFor(at))
     pending = false
   } catch {
     // Offline or blocked. `pending` stays set, so the next change or the next
     // visit to this tab tries again with the newer basket anyway.
+  } finally {
+    pushesInFlight--
   }
 }
 
 function schedulePush(): void {
   if (applying) return
+  // Nothing has changed since the server last had it: a basket edited and put
+  // back before the debounce ran, or another tab saving this same basket. Any
+  // save already queued is dropped with it, since it would send that same thing.
+  // Not while a push is on its way, though - that one may be carrying the
+  // in-between basket, and skipping here would leave the server holding it.
+  if (pushesInFlight === 0 && matchesLastSync(getCart(), syncedLines)) {
+    pending = false
+    if (pushTimer) {
+      clearTimeout(pushTimer)
+      pushTimer = null
+    }
+    return
+  }
   pending = true
   if (mode === 'unknown') return
   if (pushTimer) clearTimeout(pushTimer)
@@ -196,7 +236,7 @@ async function reconcile(now: string, serverLines: CartLine[], serverStamp: stri
   // and the result goes up.
   if (!held || signingIn || !serverStamp) {
     const merged = mergeCarts(local, serverLines)
-    adopt(merged, serverStamp)
+    adopt(merged, serverStamp, false)
     writeLocal(OWNER_KEY, now)
     // Even when the merge changed nothing locally, the server may not have this
     // basket yet, so the push is unconditional.
@@ -218,6 +258,10 @@ async function reconcile(now: string, serverLines: CartLine[], serverStamp: stri
   }
 
   writeLocal(OWNER_KEY, now)
+  // Level with the server already - the usual state of a page load. Recorded, so
+  // the first change event that changes nothing does not cost a save either.
+  const serverJson = JSON.stringify(serverLines)
+  if (JSON.stringify(local) === serverJson) syncedLines = serverJson
   if (pending) await push()
   return false
 }

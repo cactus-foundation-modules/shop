@@ -556,15 +556,29 @@ export function CheckoutPaymentClient({ preview = false, paymentFields, heading 
   useEffect(() => {
     if (!method || !populated) return
     let cancelled = false
+    // The question last asked (or still being asked) for this method. A cart
+    // event that leaves the basket as it was - the cart islands fire one for all
+    // sorts of reasons - asks the same question again and gets the same answer,
+    // against a route with a tight per-visitor limit. Cleared when an ask fails,
+    // so a refused or dropped one is tried again on the next event.
+    let asked: string | null = null
 
     function fetchNote() {
       const chosen = method
       if (!chosen) return
+      const body = JSON.stringify({ lines: getCart(), paymentMethod: chosen })
+      if (body === asked) return
+      asked = body
+      const forget = () => { if (asked === body) asked = null }
       fetch('/api/m/shop/public/checkout/payment-note', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lines: getCart(), paymentMethod: chosen }),
+        body,
       })
-        .then((r) => (r.ok ? r.json() : null))
+        .then((r) => {
+          if (r.ok) return r.json()
+          forget()
+          return null
+        })
         .then((data) => {
           // A method switched during the round trip owns the panel now. And once
           // there is a real order for this method, its own notes are the ones
@@ -575,7 +589,7 @@ export function CheckoutPaymentClient({ preview = false, paymentFields, heading 
         })
         // Silent: this is something extra the shopper is being told, and failing
         // to tell them must not put an error on a checkout that is working.
-        .catch(() => {})
+        .catch(() => { forget() })
     }
 
     fetchNote()
