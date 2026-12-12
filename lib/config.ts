@@ -427,6 +427,10 @@ export const ShpConfigSchema = z.object({
   // quietly vanish and nobody notices for a month. Switch it on to walk the
   // storefront exactly as a shopper sees it.
   outOfStockHiddenFromStaff: z.boolean().default(false),
+  // Draft products listed on category pages for signed-in staff (shop access),
+  // badged "Draft", so a range being built can be walked where it will live.
+  // Shoppers never see them. Off by default. See lib/draft-visibility.ts.
+  draftsInCategoriesForStaff: z.boolean().default(false),
 
   // Supplier. Off by default, because plenty of shops never care who they
   // bought the thing from. The label is what the field gets called everywhere

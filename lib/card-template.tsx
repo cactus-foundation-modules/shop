@@ -78,6 +78,9 @@ export function buildTagMaps(tags: ShpTag[]): { tagById: Map<string, string>; ta
 // same rule the product page applies (ShopDetailBadgesRsc).
 function badgesFor(product: ShpProduct, tagSlugs: string[], outOfStock: boolean, owned: CardBadge[]): CardBadge[] {
   const badges: CardBadge[] = []
+  // Only staff are ever shown a draft on the storefront (lib/draft-visibility.ts),
+  // and it says so first, so nobody mistakes it for something shoppers can see.
+  if (product.status === 'DRAFT') badges.push({ label: 'Draft', variant: 'muted' })
   if (outOfStock) badges.push({ label: 'Out of stock', variant: 'muted' })
   else if (product.isPreOrder) badges.push({ label: 'Pre-order', variant: 'new' })
   badges.push(...owned)

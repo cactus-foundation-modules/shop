@@ -9,6 +9,7 @@ import { resolveTaxDisplay } from '@/modules/shop/lib/tax-display'
 import { resolveShopCardExtras } from '@/modules/shop/lib/card-media'
 import { resolveShopCommerceMode } from '@/modules/shop/lib/commerce-mode'
 import { filterHiddenOutOfStock } from '@/modules/shop/lib/stock-visibility'
+import { canPreviewDraftProducts } from '@/modules/shop/lib/access'
 import { shopCardCss } from '@/modules/shop/components/puck/parts/card-parts'
 import { SharedStyle } from '@/components/SharedStyle'
 
@@ -37,10 +38,17 @@ export const shopSearchCardProvider = {
     // listable, including whatever the shop is hiding for being out of stock -
     // a search box that turns up what the category page will not is no use to
     // anybody.
+    // A search hands staff their drafts too when its settings say so; a draft is
+    // kept for whoever may open its page (badged "Draft" by the card), and the
+    // cookie is only read when one is actually in the set.
+    const hasDraft = productIds.some((id) => productById.get(id)?.status === 'DRAFT')
+    const draftsAllowed = hasDraft && (await canPreviewDraftProducts().catch(() => false))
     const products = await filterHiddenOutOfStock(
       productIds
         .map((id) => productById.get(id))
-        .filter((p): p is NonNullable<typeof p> => Boolean(p && p.status === 'ACTIVE' && !p.catalogueHidden && !p.partsOnly)),
+        .filter((p): p is NonNullable<typeof p> => Boolean(
+          p && !p.catalogueHidden && !p.partsOnly && (p.status === 'ACTIVE' || (draftsAllowed && p.status === 'DRAFT')),
+        )),
     )
     if (products.length === 0) return null
 

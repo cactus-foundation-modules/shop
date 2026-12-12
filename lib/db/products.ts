@@ -418,6 +418,10 @@ export type ListProductsFilter = {
   // go to in order to reorder something is a poor place to hide it. Costs
   // nothing on a shop that hides nothing.
   storefront?: boolean
+  // A category listing. With `status: 'ACTIVE'`, drafts join the live products
+  // when the shop shows drafts to staff in categories and the viewer is staff
+  // (lib/draft-visibility.ts). Only category surfaces pass it.
+  categoryListing?: boolean
 }
 
 export async function listProducts(filter: ListProductsFilter): Promise<{ products: ShpProduct[]; total: number }> {
@@ -433,7 +437,12 @@ export async function listProducts(filter: ListProductsFilter): Promise<{ produc
   const offset = (page - 1) * perPage
 
   const conditions: Prisma.Sql[] = []
-  if (filter.status) conditions.push(Prisma.sql`p."status" = ${filter.status}`)
+  if (filter.status === 'ACTIVE' && filter.categoryListing) {
+    const { staffSeesDraftsInCategories } = await import('@/modules/shop/lib/draft-visibility')
+    conditions.push(await staffSeesDraftsInCategories()
+      ? Prisma.sql`p."status" IN ('ACTIVE', 'DRAFT')`
+      : Prisma.sql`p."status" = 'ACTIVE'`)
+  } else if (filter.status) conditions.push(Prisma.sql`p."status" = ${filter.status}`)
   if (filter.type) conditions.push(Prisma.sql`p."type" = ${filter.type}`)
   if (filter.preOrder) conditions.push(Prisma.sql`p."is_pre_order" = true`)
   if (filter.stock === 'out') conditions.push(Prisma.sql`(p."track_inventory" = true AND COALESCE(p."stock_count", 0) <= 0)`)

@@ -130,6 +130,7 @@ export default async function ShopCategoryPage({ params, searchParams }: { param
       maxPerPage: HARD_MAX_PER_PAGE,
       excludeHidden: true,
       storefront: true,
+      categoryListing: true,
       ...(await resolveCategoryProductFilter(slug, config.categoryProductDisplayMode)),
     }),
     getCategoryAncestorPath(category.id),
