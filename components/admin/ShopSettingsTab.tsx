@@ -275,8 +275,8 @@ export function ShopSettingsTab({ hostedSettingsPanels, hostedSettingsSlots }: M
           </div>
           <label className="settings-check">
             <input type="checkbox" checked={config.draftsInCategoriesForStaff} onChange={(e) => set('draftsInCategoriesForStaff', e.target.checked)} />
-            Show draft products to staff on category pages
-            <InfoTip>Anyone signed in with shop access sees your draft products listed in their categories, badged &quot;Draft&quot;, so you can see a new range where it will live before it goes on sale. Shoppers never see them.</InfoTip>
+            Show draft products to staff on shop pages
+            <InfoTip>Anyone signed in with shop access sees your draft products listed on category, supplier, tag and collection pages, badged &quot;Draft&quot;, so you can see a new range where it will live before it goes on sale. Shoppers never see them.</InfoTip>
           </label>
           {config.outOfStockVisibility !== 'SHOW' && (
             <>

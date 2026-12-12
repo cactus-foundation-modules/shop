@@ -78,7 +78,7 @@ export default async function ShopTagPage({ params, searchParams }: { params: Pr
 
   const config = await getShopConfigCached()
   const [{ products }, bp, tags, template] = await Promise.all([
-    listProducts({ status: 'ACTIVE', perPage: 60, excludeHidden: true, storefront: true, tagSlug: tag.slug }),
+    listProducts({ status: 'ACTIVE', perPage: 60, excludeHidden: true, storefront: true, categoryListing: true, tagSlug: tag.slug }),
     getShopBreakpoints(),
     listTags(),
     resolveCardTemplate(),

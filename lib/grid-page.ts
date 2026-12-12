@@ -51,8 +51,9 @@ export async function listGridProducts(scope: ShopGridScope): Promise<ShpProduct
     excludeHidden: true,
     excludeFeaturedHidden: scope.excludeFeaturedHidden === true,
     storefront: true,
-    // A category grid shows staff the category's drafts too, when the shop says so.
-    categoryListing: Boolean(scope.categorySlug),
+    // A category, supplier, tag or collection grid shows staff its drafts too,
+    // when the shop says so.
+    categoryListing: Boolean(scope.categorySlug || scope.supplierSlug || scope.tagSlug || scope.collectionSlug),
   })
   return products
 }

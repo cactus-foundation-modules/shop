@@ -418,9 +418,11 @@ export type ListProductsFilter = {
   // go to in order to reorder something is a poor place to hide it. Costs
   // nothing on a shop that hides nothing.
   storefront?: boolean
-  // A category listing. With `status: 'ACTIVE'`, drafts join the live products
-  // when the shop shows drafts to staff in categories and the viewer is staff
-  // (lib/draft-visibility.ts). Only category surfaces pass it.
+  // A browse listing: a category, supplier, tag or collection page, or a grid
+  // scoped to one. With `status: 'ACTIVE'`, drafts join the live products when
+  // the shop shows drafts to staff and the viewer is staff
+  // (lib/draft-visibility.ts). Only those page surfaces pass it - never the
+  // public JSON lists, the cart or a feed. (Named for where it started.)
   categoryListing?: boolean
 }
 
