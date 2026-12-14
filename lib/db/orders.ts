@@ -783,12 +783,22 @@ const OUTSTANDING_UNITS_SQL = Prisma.sql`
 // the same three readings the order screen shows as a badge, so "Partly
 // dispatched" in the list and "Partly dispatched" on the order can never mean
 // two different things. Not a stored status - see ShpOrderDispatchSummary.
+//
+// A COMPLETED order counts as all dispatched whatever its parcels say. Marking
+// an order complete is the owner saying the goods have gone, and plenty go
+// without a parcel ever being recorded: collected, delivered by hand, sent by
+// the supplier, or simply finished off without opening the dispatch screen.
+// Counting parcels alone left those orders on the "to dispatch" tile for ever,
+// beside a status that said Complete. Same rule as completedCountsAsSent in
+// lib/order-display.ts, which the badges use, and as the customer's progress
+// rail (lib/order-progress.ts). An order with nothing to send at all (fully
+// refunded, say) still matches none of the three.
 export type OrderFulfilment = 'UNDISPATCHED' | 'PARTIAL' | 'DISPATCHED'
 
 const FULFILMENT_CONDITION: Record<OrderFulfilment, Prisma.Sql> = {
-  UNDISPATCHED: Prisma.sql`${DISPATCHED_UNITS_SQL} = 0 AND ${OUTSTANDING_UNITS_SQL} > 0`,
-  PARTIAL: Prisma.sql`${DISPATCHED_UNITS_SQL} > 0 AND ${OUTSTANDING_UNITS_SQL} > 0`,
-  DISPATCHED: Prisma.sql`${DISPATCHED_UNITS_SQL} > 0 AND ${OUTSTANDING_UNITS_SQL} = 0`,
+  UNDISPATCHED: Prisma.sql`o."status" <> 'COMPLETED' AND ${DISPATCHED_UNITS_SQL} = 0 AND ${OUTSTANDING_UNITS_SQL} > 0`,
+  PARTIAL: Prisma.sql`o."status" <> 'COMPLETED' AND ${DISPATCHED_UNITS_SQL} > 0 AND ${OUTSTANDING_UNITS_SQL} > 0`,
+  DISPATCHED: Prisma.sql`((${DISPATCHED_UNITS_SQL} > 0 AND ${OUTSTANDING_UNITS_SQL} = 0) OR (o."status" = 'COMPLETED' AND ${OUTSTANDING_UNITS_SQL} > 0))`,
 }
 
 export type OrderSort = 'newest' | 'oldest' | 'total-desc' | 'total-asc' | 'customer-asc' | 'status'

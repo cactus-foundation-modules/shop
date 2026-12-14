@@ -649,7 +649,7 @@ export function OrdersScreen() {
                 const m = metrics[o.id]
                 const status = badgeFor(ORDER_STATUS_BADGE, o.status)
                 const payment = badgeFor(PAYMENT_STATUS_BADGE, o.paymentStatus)
-                const dispatch = fulfilmentBadge(m)
+                const dispatch = fulfilmentBadge(m ? { ...m, orderStatus: o.status } : undefined)
                 const nextDelivery = m?.nextDeliveryDate ? formatDeliveryDayShort(m.nextDeliveryDate) : ''
                 const company = orderCompanyName(o)
                 const delivery = o.shippingAddress ? deliveryAddressSummary(o.shippingAddress) : null

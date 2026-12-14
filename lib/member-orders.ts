@@ -8,7 +8,7 @@ import { getShopConfigCached } from '@/modules/shop/lib/config'
 import { fillBlankMemberContactDetails } from '@/lib/members/contact'
 import { syncMemberMarketingConsent } from '@/lib/members/marketing-consent'
 import { latestMarketingConsent } from '@/modules/shop/lib/marketing-consent'
-import { orderCompanyName } from '@/modules/shop/lib/order-display'
+import { completedCountsAsSent, orderCompanyName } from '@/modules/shop/lib/order-display'
 import {
   canReportDamage,
   canRequestCancel,
@@ -183,16 +183,22 @@ export async function listOrderSummariesForMember(
       order,
       lines: buildLines(items, dispatch, requests, products, mediaByProduct),
       itemCount: items.reduce((sum, item) => sum + item.quantity, 0),
-      fulfilment: dispatch?.fullyDispatched
-        ? 'DISPATCHED'
-        : dispatch?.partiallyDispatched
-          ? 'PARTIAL'
-          : 'UNDISPATCHED',
+      fulfilment: memberFulfilment(order.status, dispatch),
       hasOpenRequest: requests.some((r) => r.status === 'PENDING'),
       parentOrderNumber: order.parentOrderId ? numberById.get(order.parentOrderId) ?? null : null,
       replacementCount: replacementCounts.get(order.id) ?? 0,
     }
   })
+}
+
+/** Nothing out, some out, or all out, as the customer is told it. A completed
+ *  order counts as all out even where no parcel was recorded for some of it
+ *  (completedCountsAsSent): a replacement the shop has finished with reading
+ *  "being prepared" on the customer's own page would be news to them. */
+function memberFulfilment(status: ShpOrder['status'], dispatch: ShpOrderDispatchSummary | undefined): MemberOrderFulfilment {
+  if (dispatch?.fullyDispatched) return 'DISPATCHED'
+  if (completedCountsAsSent(status) && dispatch?.lines.some((l) => l.outstandingQty > 0)) return 'DISPATCHED'
+  return dispatch?.partiallyDispatched ? 'PARTIAL' : 'UNDISPATCHED'
 }
 
 function buildLines(
@@ -449,11 +455,7 @@ async function buildReplacements(orders: ShpOrder[]): Promise<MemberOrderReplace
     return {
       order,
       itemNames: (itemsByOrder[index] ?? []).map((item) => item.productName),
-      fulfilment: dispatch?.fullyDispatched
-        ? 'DISPATCHED'
-        : dispatch?.partiallyDispatched
-          ? 'PARTIAL'
-          : 'UNDISPATCHED',
+      fulfilment: memberFulfilment(order.status, dispatch),
     }
   })
 }

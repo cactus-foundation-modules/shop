@@ -22,6 +22,17 @@ export const ORDER_STATUS_DISPLAY: Record<ShpOrderStatus, { label: string; tone:
   ON_HOLD: { label: 'On hold', tone: 'warning' },
 }
 
+/** Whether an order's status settles its dispatch state on its own, whatever
+ *  the parcels say. A COMPLETED order is the shop saying the goods have gone,
+ *  and plenty go without a parcel ever being recorded: collected, delivered by
+ *  hand, sent by the supplier, or finished off without opening the dispatch
+ *  screen. Read by the dispatch badges and the customer's account; the SQL twin
+ *  is FULFILMENT_CONDITION in lib/db/orders.ts, which the orders list filters
+ *  and the "to dispatch" tile count on, so the two must change together. */
+export function completedCountsAsSent(status: string): boolean {
+  return status === 'COMPLETED'
+}
+
 export const FULFILMENT_DISPLAY: Record<MemberOrderFulfilment, { label: string; tone: Tone }> = {
   UNDISPATCHED: { label: 'Not dispatched yet', tone: 'default' },
   PARTIAL: { label: 'Partly dispatched', tone: 'warning' },

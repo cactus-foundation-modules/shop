@@ -2,6 +2,8 @@
 // single order screen. One copy so a status cannot read "Dispatched" on one
 // screen and "SHIPPED" on the other - which is exactly what it used to do.
 
+import { completedCountsAsSent } from '@/modules/shop/lib/order-display'
+
 export type Badge = { cls: string; label: string }
 
 export const ORDER_STATUS_BADGE: Record<string, Badge> = {
@@ -59,11 +61,17 @@ export function badgeFor(map: Record<string, Badge>, key: string): Badge {
 // order that arrived last week still reading "All dispatched" makes it look as
 // though the van is somewhere on the M6. Optional, so a caller that knows
 // nothing about parcels gets the dispatch wording it always had.
-export function fulfilmentBadge(m: { dispatchedUnits: number; outstandingUnits: number; allDelivered?: boolean } | undefined): Badge {
+//
+// orderStatus is optional for the same reason. Given, a completed order reads
+// as all dispatched even with units nobody recorded a parcel for (see
+// completedCountsAsSent) - otherwise it sat at "Not dispatched" beside a
+// status of Complete, which is the badge contradicting the order.
+export function fulfilmentBadge(m: { dispatchedUnits: number; outstandingUnits: number; allDelivered?: boolean; orderStatus?: string } | undefined): Badge {
   if (!m) return { cls: 'badge-default', label: '—' }
   if (m.outstandingUnits === 0 && m.dispatchedUnits === 0) return { cls: 'badge-default', label: 'Nothing to send' }
-  if (m.outstandingUnits === 0 && m.allDelivered) return { cls: 'badge-success', label: 'All delivered' }
-  if (m.outstandingUnits === 0) return { cls: 'badge-success', label: 'All dispatched' }
+  const outstanding = m.orderStatus && completedCountsAsSent(m.orderStatus) ? 0 : m.outstandingUnits
+  if (outstanding === 0 && m.allDelivered) return { cls: 'badge-success', label: 'All delivered' }
+  if (outstanding === 0) return { cls: 'badge-success', label: 'All dispatched' }
   if (m.dispatchedUnits > 0) return { cls: 'badge-warning', label: 'Partly dispatched' }
   return { cls: 'badge-default', label: 'Not dispatched' }
 }

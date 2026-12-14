@@ -36,7 +36,7 @@ import {
 } from '@/modules/shop/components/admin/order-labels'
 import { formatMoney } from '@/modules/shop/lib/money'
 import { missingSuffix, reasonLabel } from '@/modules/shop/lib/order-requests'
-import { REQUEST_STATUS_DISPLAY, REQUEST_TYPE_LABEL, badgeClass } from '@/modules/shop/lib/order-display'
+import { REQUEST_STATUS_DISPLAY, REQUEST_TYPE_LABEL, badgeClass, completedCountsAsSent } from '@/modules/shop/lib/order-display'
 import type { ShpMissingKind, ShpOrderRequestStatus, ShpOrderRequestType } from '@/modules/shop/lib/types'
 import { DELIVERY_INSTRUCTIONS_MAX_LENGTH } from '@/modules/shop/lib/delivery-instructions'
 import { useCurrencySymbol } from '@/modules/shop/components/admin/use-currency-symbol'
@@ -1012,7 +1012,11 @@ export function OrderDetailScreen({ orderId, children, panels }: {
   // and "All dispatched" here about the same order.
   const parcels = dispatch?.shipments ?? []
   const allDelivered = parcels.length > 0 && parcels.every((s) => Boolean(s.deliveredAt))
-  const dispatchBadge = fulfilmentBadge(dispatch ? { dispatchedUnits, outstandingUnits, allDelivered } : undefined)
+  const dispatchBadge = fulfilmentBadge(dispatch ? { dispatchedUnits, outstandingUnits, allDelivered, orderStatus: order.status } : undefined)
+  // A completed order with units no parcel was recorded for reads as all
+  // dispatched (completedCountsAsSent), so "13 still to go" under it would be
+  // the summary arguing with its own badge. Say what actually happened instead.
+  const unparcelledComplete = completedCountsAsSent(order.status) && outstandingUnits > 0
   // The method it was PLACED with, not necessarily the one on it now: a customer
   // who started a card payment from their own order page and thought better of
   // it may well have gone and done the transfer instead, and this button is how
@@ -1246,7 +1250,7 @@ export function OrderDetailScreen({ orderId, children, panels }: {
         <div><dt>Order total</dt><dd>{formatMoney(order.total, currencySymbol)}<small>{order.currency} · {totalUnits} item{totalUnits === 1 ? '' : 's'}</small></dd></div>
         <div><dt>Customer</dt><dd>{organisation || order.customerName}<small>{organisation ? order.customerName : order.customerEmail}</small></dd></div>
         <div><dt>Payment</dt><dd>{paymentBadge.label}<small>{paymentMethodLabel(order.paymentMethod)}</small></dd></div>
-        <div><dt>Delivery</dt><dd>{dispatchBadge.label}<small>{dispatch ? `${dispatchedUnits} sent · ${outstandingUnits} still to go` : 'Checking parcels…'}</small></dd></div>
+        <div><dt>Delivery</dt><dd>{dispatchBadge.label}<small>{!dispatch ? 'Checking parcels…' : unparcelledComplete ? `${dispatchedUnits} sent by parcel · ${outstandingUnits} marked complete without one` : `${dispatchedUnits} sent · ${outstandingUnits} still to go`}</small></dd></div>
         <div className="sod-summary-status sox-noprint">
           <dt>Status</dt>
           <dd>
