@@ -206,6 +206,27 @@ async function deliveryVars(order: ShpOrder, byHand: boolean): Promise<Record<st
   return replacementDeliveryVars(order)
 }
 
+/**
+ * Records whatever is still outstanding on an order as one parcel, for a move
+ * (SHIPPED, COMPLETED) that says it has all gone. No courier details: they
+ * belong to a parcel somebody actually packed, and this is an accounting entry
+ * for whatever was left. An owner with a tracking number to quote records the
+ * parcel on the dispatch screen instead, and the emails read them back off
+ * there. It goes through createShipment, the one place a pre-order line's
+ * stock comes off. Nothing outstanding, nothing recorded.
+ */
+async function recordRemainingAsSent(orderId: string, note: string): Promise<void> {
+  const summary = await getOrderDispatchSummary(orderId)
+  const remaining = summary.lines
+    .filter((l) => l.outstandingQty > 0)
+    .map((l) => ({ orderItemId: l.orderItemId, quantity: l.outstandingQty }))
+  if (remaining.length === 0) return
+  const recorded = await createShipment({ orderId, items: remaining, notes: note })
+  if (!recorded.ok) {
+    console.error('[shop] could not record the implicit shipment for order', orderId, recorded.error)
+  }
+}
+
 export async function applyOrderStatusChange({ orderId, status, sendEmail, emailOnlyIfChanged, byHand, actorId, courierDelivered }: {
   orderId: string
   status: ShpOrderStatus
@@ -281,25 +302,10 @@ export async function applyOrderStatusChange({ orderId, status, sendEmail, email
     // Anything already dispatched is excluded by outstandingQty, so a partly
     // dispatched order that is then flipped to SHIPPED decrements only the
     // remainder. If nothing is outstanding there is no parcel to record.
+    //
+    // COMPLETED does the same, further down, once the customer has been told.
     if (status === 'SHIPPED') {
-      const summary = await getOrderDispatchSummary(orderId)
-      const remaining = summary.lines
-        .filter((l) => l.outstandingQty > 0)
-        .map((l) => ({ orderItemId: l.orderItemId, quantity: l.outstandingQty }))
-      if (remaining.length > 0) {
-        // No courier details: they belong to a parcel somebody actually
-        // packed, and this shipment is an accounting entry for whatever was
-        // left. An owner with a tracking number to quote records the parcel on
-        // the dispatch screen instead, and the email reads them back off there.
-        const recorded = await createShipment({
-          orderId,
-          items: remaining,
-          notes: 'Recorded automatically when the order was marked as dispatched.',
-        })
-        if (!recorded.ok) {
-          console.error('[shop] could not record the implicit shipment for order', orderId, recorded.error)
-        }
-      }
+      await recordRemainingAsSent(orderId, 'Recorded automatically when the order was marked as dispatched.')
     }
 
     // Cancelling hands the pre-order allocation back, so the slot can be sold
@@ -413,6 +419,26 @@ export async function applyOrderStatusChange({ orderId, status, sendEmail, email
   // supplier's bill, say) must never be able to cost the customer either. The
   // hook catches everything itself.
   if (changed && status === 'COMPLETED') {
+    // Marking an order complete says the goods have gone, so whatever no
+    // parcel was recorded for is recorded now, exactly as the move to SHIPPED
+    // does. Without it an order taken straight from Preparing to Completed -
+    // collected, delivered by hand, sent by the supplier - kept its units on
+    // the books as still to send, and a pre-order line on it never took its
+    // stock off, because that only happens when a parcel goes out.
+    //
+    // After the customer's email rather than with the SHIPPED one above: the
+    // completion email decides whether to quote a delivery day from whether
+    // every parcel is in (deliveryVars), and an accounting parcel with no
+    // courier is never "in". Recording it first would quietly take the day
+    // out of an email that had every right to it. Before the completion hook,
+    // so another module finishing the order off sees it fully sent.
+    //
+    // Best-effort, like everything after the move: the order is completed
+    // either way, and a parcel that could not be written is a line in the log
+    // and a "still to go" figure, not a reason to tell the owner it failed.
+    await recordRemainingAsSent(orderId, 'Recorded automatically when the order was marked as complete.').catch((err: unknown) => {
+      console.error('[shop] could not record the implicit shipment for completed order', orderId, err)
+    })
     await notifyOrderCompleted({ orderId, orderNumber: order.orderNumber })
   }
 
