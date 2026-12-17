@@ -6,7 +6,7 @@ import {
   releasePreOrderAllocationForOrder,
   updateOrderStatus,
 } from '@/modules/shop/lib/db/orders'
-import { allShipmentsDelivered, createShipment, getOrderDispatchSummary, getShipmentsForOrder } from '@/modules/shop/lib/db/shipments'
+import { allShipmentsDelivered, createShipment, getOrderDispatchSummary, getShipmentsForOrder, reopenOrderDeliveries } from '@/modules/shop/lib/db/shipments'
 import { orderToldDelivered } from '@/modules/shop/lib/delivered-told'
 import { getShopConfigCached, type ShpConfig } from '@/modules/shop/lib/config'
 import { notifyOrderCustomer } from '@/modules/shop/lib/order-notify'
@@ -189,7 +189,11 @@ export async function orderStatusEmailVars(
   }
 }
 
-const NO_DELIVERY_VARS: Record<string, string> = { deliveredOn: '', hasDeliveredOn: 'false', signedBy: '', hasSignedBy: 'false' }
+/** The statuses that say an order is still on its way to the customer. Moving
+ *  a completed order to one of these by hand takes its delivered stamps off. */
+const REOPENING_STATUSES: ReadonlySet<ShpOrderStatus> = new Set(['PENDING', 'PROCESSING', 'PREPARING', 'SHIPPED'])
+
+const NO_DELIVERY_VARS: Record<string, string> ={ deliveredOn: '', hasDeliveredOn: 'false', signedBy: '', hasSignedBy: 'false' }
 
 /**
  * When the courier says it landed, and who took it in.
@@ -291,6 +295,26 @@ export async function applyOrderStatusChange({ orderId, status, sendEmail, email
       })
     }
 
+    // Somebody taking a completed order back to an open status is saying it has
+    // not all arrived. The parcels' "delivered" stamps go with it: left in
+    // place, the hourly job's leftovers sweep (listOrdersAwaitingCompletion)
+    // finds an open order whose every parcel is delivered and completes it
+    // again within the hour, however often it is moved back (order DW000322).
+    // A parcel still on a polled tracking link is read again on the next run,
+    // so one the courier really has delivered is stamped again from its page.
+    if (byHand && order.status === 'COMPLETED' && REOPENING_STATUSES.has(status)) {
+      const reopened = await reopenOrderDeliveries(orderId).catch((err: unknown) => {
+        console.error('[shop] could not take the delivered stamps off order', orderId, err)
+        return 0
+      })
+      if (reopened > 0) {
+        const parcels = reopened === 1 ? 'its parcel is' : `${reopened} parcels are`
+        await addOrderNote(orderId, `Order moved back from Completed, so ${parcels} no longer marked delivered.`, true, actorId ?? null).catch((err) => {
+          console.error('[shop] could not note the reopened delivery on order', orderId, err)
+        })
+      }
+    }
+
     // Pre-order items: stock decrements on ship, not on purchase (addendum B.4).
     //
     // That decrement lives in createShipment, so it happens per parcel rather
@@ -360,7 +384,13 @@ export async function applyOrderStatusChange({ orderId, status, sendEmail, email
     // is finished off. Only on the move itself: an owner re-sending the status
     // to an order already completed gets the email because they asked for it,
     // as every other re-send does.
-    const alreadyTold = deliveredByHand && changed && await orderToldDelivered(orderId).catch((err: unknown) => {
+    //
+    // The courier's own completion is held to the same rule. An order moved
+    // back from Completed by hand and then finished off again by the tracking
+    // job is a delivery the customer has already heard about, and was sent a
+    // second "has been delivered" for it (order DW000322).
+    const alreadyTold = (deliveredByHand || (courierDelivered && order.kind !== 'REPLACEMENT' && status === 'COMPLETED'))
+      && changed && await orderToldDelivered(orderId).catch((err: unknown) => {
       // Unreadable is treated as told: a missing email is a phone call, a
       // duplicate invoice is a complaint.
       console.error('[shop] could not read whether order', orderId, 'was told it was delivered', err)

@@ -1353,6 +1353,72 @@ export async function reopenShipmentDelivery(shipmentId: string, orderId: string
 }
 
 /**
+ * Every parcel on an order taken back to "not delivered", for staff moving a
+ * completed order back to an open status (applyOrderStatusChange). Clears what
+ * reopenShipmentDelivery clears, for the same reason: while any of it stays,
+ * the hourly tidy-up completes the order again (order DW000322).
+ *
+ * `delivered_notified_at` stays, as everywhere: a customer told once is not
+ * told again when the parcel is delivered a second time.
+ *
+ * Returns how many parcels were reopened.
+ */
+export async function reopenOrderDeliveries(orderId: string): Promise<number> {
+  return prisma.$executeRaw`
+    UPDATE "shp_shipments"
+    SET "delivered_at" = NULL,
+        "carrier_out_for_delivery" = NULL,
+        "signed_by" = NULL,
+        "signed_at" = NULL,
+        "signature_url" = NULL,
+        "signature_key" = NULL,
+        "delivery_photo_url" = NULL,
+        "delivery_photo_key" = NULL,
+        "updated_at" = CURRENT_TIMESTAMP
+    WHERE "order_id" = ${orderId}
+      AND ("delivered_at" IS NOT NULL OR "signed_at" IS NOT NULL
+        OR "signed_by" IS NOT NULL OR "signature_url" IS NOT NULL)
+  `
+}
+
+/**
+ * Forget what a parcel's tracking said, for a save that takes its tracking
+ * link off or swaps it for another. Everything the courier's page told us -
+ * the stage, the event list, "delivered", the proof - was about the old link,
+ * and is not evidence about this parcel any more. Left in place, a parcel
+ * whose wrong tracking said "Delivered" stayed delivered with no tracking at
+ * all, and the order kept completing itself (order DW000322).
+ *
+ * Only a delivery the courier's page reported is undone (`tracking_stage` is
+ * set). A parcel with no stage was called delivered by hand, and changing its
+ * link says nothing about that. `delivered_notified_at` stays: see above.
+ *
+ * Returns whether the parcel had been called delivered.
+ */
+export async function forgetCourierReading(shipmentId: string, orderId: string): Promise<boolean> {
+  const rows = await prisma.$queryRaw<{ was_delivered: boolean }[]>`
+    UPDATE "shp_shipments" s
+    SET "delivered_at" = CASE WHEN s."tracking_stage" IS NOT NULL THEN NULL ELSE s."delivered_at" END,
+        "signed_by" = CASE WHEN s."tracking_stage" IS NOT NULL THEN NULL ELSE s."signed_by" END,
+        "signed_at" = CASE WHEN s."tracking_stage" IS NOT NULL THEN NULL ELSE s."signed_at" END,
+        "signature_url" = CASE WHEN s."tracking_stage" IS NOT NULL THEN NULL ELSE s."signature_url" END,
+        "signature_key" = CASE WHEN s."tracking_stage" IS NOT NULL THEN NULL ELSE s."signature_key" END,
+        "delivery_photo_url" = CASE WHEN s."tracking_stage" IS NOT NULL THEN NULL ELSE s."delivery_photo_url" END,
+        "delivery_photo_key" = CASE WHEN s."tracking_stage" IS NOT NULL THEN NULL ELSE s."delivery_photo_key" END,
+        "carrier_out_for_delivery" = NULL,
+        "tracking_stage" = NULL,
+        "tracking_stage_at" = NULL,
+        "tracking_checked_at" = NULL,
+        "tracking_events" = NULL,
+        "updated_at" = CURRENT_TIMESTAMP
+    FROM (SELECT "id", "delivered_at", "tracking_stage" FROM "shp_shipments" WHERE "id" = ${shipmentId}) old
+    WHERE s."id" = old."id" AND s."order_id" = ${orderId}
+    RETURNING (old."tracking_stage" IS NOT NULL AND old."delivered_at" IS NOT NULL) AS was_delivered
+  `
+  return rows[0]?.was_delivered ?? false
+}
+
+/**
  * Where the van was, and when it said so.
  *
  * Two timestamps because they answer different questions: `vehicle_fixed_at` is

@@ -9,6 +9,7 @@ import {
   recordConsignment,
   recordPendingParcelLinks,
   reopenShipmentDelivery,
+  forgetCourierReading,
   getOrderDispatchSummary,
   getShipmentsForOrder,
   updateShipmentDetails,
@@ -500,6 +501,36 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   if (pendingLinks !== undefined) {
     await recordPendingParcelLinks(shipmentId, pendingLinks)
     shipment.pendingParcelLinks = pendingLinks
+  }
+  // The tracking link taken off, or swapped for another: what the old one's
+  // page said is not about this parcel. A delivery it reported goes with it,
+  // or the parcel stays delivered with no tracking at all and the hourly
+  // tidy-up keeps completing the order (DW000322). A parcel called delivered
+  // by hand has no stage and is left alone (see forgetCourierReading).
+  const hadLink = Boolean(existing.trackingUrl || existing.trackingShortCode)
+  if (restart && hadLink) {
+    const undelivered = await forgetCourierReading(shipmentId, id)
+    if (shipment.trackingStage) {
+      if (undelivered) {
+        shipment.deliveredAt = null
+        shipment.signedBy = null
+        shipment.signedAt = null
+        shipment.signatureUrl = null
+        shipment.signatureKey = null
+        shipment.deliveryPhotoUrl = null
+        shipment.deliveryPhotoKey = null
+      }
+      shipment.carrierOutForDelivery = null
+      shipment.trackingStage = null
+      shipment.trackingStageAt = null
+      shipment.trackingCheckedAt = null
+      shipment.trackingEvents = []
+    }
+    if (undelivered) {
+      await addOrderNote(id, 'Tracking changed, so the parcel is no longer marked delivered from the old tracking.', true, gate.user.id).catch((error: unknown) => {
+        console.error('[shop] could not note the forgotten delivery on order', id, error)
+      })
+    }
   }
   // Called delivered - or carrying a "received by", which every page reads
   // the same way - while the boxes say one is still to come: it is not, and

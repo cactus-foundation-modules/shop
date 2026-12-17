@@ -25,6 +25,7 @@ const state: {
 
 const sent: Array<{ trigger: string; vars: Record<string, string>; opts?: { attachments?: Array<{ filename: string }> } }> = []
 const gathered: string[] = []
+const reopened: number[] = []
 
 vi.mock('@/modules/shop/lib/db/orders', () => ({
   getOrderById: async (id: string) => ({
@@ -57,6 +58,19 @@ vi.mock('@/modules/shop/lib/db/shipments', () => ({
   }),
   allShipmentsDelivered: async () => state.parcels.length > 0 && state.parcels.every((p) => p.deliveredAt),
   createShipment: async () => ({ ok: true }),
+  // As the SQL does it: the delivered stamp comes off, the told stamp stays.
+  reopenOrderDeliveries: async () => {
+    let n = 0
+    for (const p of state.parcels) {
+      if (p.deliveredAt || p.signedBy) {
+        p.deliveredAt = null
+        p.signedBy = null
+        n += 1
+      }
+    }
+    reopened.push(n)
+    return n
+  },
   // As the SQL does it: stamps every delivered, untold parcel and hands back
   // the ones it stamped.
   claimDeliveredNotifications: async (_orderId: string, ids: string[]) => {
@@ -136,6 +150,7 @@ beforeEach(() => {
   state.outstanding = 0
   sent.length = 0
   gathered.length = 0
+  reopened.length = 0
 })
 
 describe('completing an order by hand', () => {
@@ -259,6 +274,51 @@ describe('the courier finishing an order off', () => {
       expect(email.vars.deliveredOn).toBe('Tuesday the 8th of December')
     })
   }
+})
+
+// DW000322: delivered and told, moved back by hand, then completed again by
+// the tracking job - and the customer was sent "has been delivered" twice.
+describe('an order moved back from Completed', () => {
+  function moveBack(status: ShpOrderStatus = 'PREPARING') {
+    return applyOrderStatusChange({ orderId: 'o1', status, sendEmail: false, byHand: true })
+  }
+
+  it('takes the delivered stamps off its parcels', async () => {
+    state.status = 'COMPLETED'
+    state.parcels = [parcel({ deliveredAt: DAY, deliveredNotifiedAt: DAY, signedBy: 'Pat' })]
+    await moveBack()
+    expect(reopened).toEqual([1])
+    expect(state.parcels[0]!.deliveredAt).toBeNull()
+    expect(state.parcels[0]!.signedBy).toBeNull()
+    // Told stays told.
+    expect(state.parcels[0]!.deliveredNotifiedAt).toEqual(DAY)
+  })
+
+  it('leaves them alone for a move that is not back to an open status', async () => {
+    state.status = 'COMPLETED'
+    state.parcels = [parcel({ deliveredAt: DAY })]
+    await moveBack('ON_HOLD')
+    expect(reopened).toEqual([])
+    expect(state.parcels[0]!.deliveredAt).toEqual(DAY)
+  })
+
+  it('leaves them alone when the system moves it', async () => {
+    state.status = 'COMPLETED'
+    state.parcels = [parcel({ deliveredAt: DAY })]
+    await applyOrderStatusChange({ orderId: 'o1', status: 'SHIPPED' })
+    expect(reopened).toEqual([])
+  })
+
+  it('is not told "delivered" again when the courier completes it a second time', async () => {
+    state.status = 'COMPLETED'
+    state.parcels = [parcel({ deliveredAt: DAY, deliveredNotifiedAt: DAY })]
+    await moveBack()
+    // The courier's page still says delivered: the next run stamps it again.
+    state.parcels[0]!.deliveredAt = DAY
+    const result = await completeByCourier()
+    expect(result).toEqual({ ok: true, changed: true })
+    expect(sent).toHaveLength(0)
+  })
 })
 
 describe('a replacement', () => {
