@@ -856,6 +856,10 @@ export type ShpShipment = {
    *  that the whole order had. Set once by claimDeliveredNotifications and
    *  never cleared. Optional so a parcel built by hand reads as untold. */
   deliveredNotifiedAt?: Date | null
+  /** When staff last took this parcel back to "not delivered" (migration
+   *  088). A courier's "delivered" from before then is the old drop and is
+   *  not stamped again. Optional so a parcel built by hand reads as never. */
+  deliveryReopenedAt?: Date | null
   /** The code out of a courier's follow-my-parcel link, where they issue one.
    *  A session key rather than an identifier: it unlocks the window, the stop
    *  number and the driver, and cannot be derived from a parcel number. */

@@ -882,6 +882,10 @@ CREATE TABLE IF NOT EXISTS "shp_shipments" (
     -- Set once the customer is told this parcel (or the whole order) has
     -- arrived (085_delivered_notified.sql). Never cleared.
     "delivered_notified_at" TIMESTAMP(3),
+    -- Set when staff take the parcel back to "not delivered"; a courier
+    -- reading of "delivered" counts only when it is newer than this. Cleared
+    -- when the tracking link changes (088_delivery_reopened.sql).
+    "delivery_reopened_at" TIMESTAMP(3),
     -- Recorded from a supplier's tracking while the shop was set to "record
     -- only": no email that can follow from this parcel is sent (068).
     "quiet_customer_emails" BOOLEAN NOT NULL DEFAULT false,

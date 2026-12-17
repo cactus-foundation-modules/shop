@@ -12,6 +12,8 @@ const recordConsignment = vi.hoisted(() => vi.fn())
 const recordSignature = vi.hoisted(() => vi.fn())
 const recordDeliveryPhoto = vi.hoisted(() => vi.fn())
 const recordCarrierReading = vi.hoisted(() => vi.fn())
+const recordTrackingStage = vi.hoisted(() => vi.fn())
+const recordTrackingCheck = vi.hoisted(() => vi.fn())
 const captureSignature = vi.hoisted(() => vi.fn(async (): Promise<{ url: string; key: string } | null> => null))
 vi.mock('@/modules/shop/lib/db/shipments', () => ({
   recordConsignment,
@@ -19,8 +21,9 @@ vi.mock('@/modules/shop/lib/db/shipments', () => ({
   recordReceipt: vi.fn(),
   recordSignature,
   recordDeliveryPhoto,
+  recordTrackingCheck,
   recordTrackingPageDetails: vi.fn(),
-  recordTrackingStage: vi.fn(),
+  recordTrackingStage,
   recordVehiclePosition,
 }))
 vi.mock('@/modules/shop/lib/db/orders', () => ({ getOrderById: vi.fn(async () => ({ orderNumber: 'DW000001' })) }))
@@ -30,7 +33,7 @@ vi.mock('@/modules/shop/lib/delivery-slot-email', () => ({ maybeSendCarrierWindo
 vi.mock('@/modules/shop/lib/failed-delivery-email', () => ({ maybeSendFailedDeliveryEmail: vi.fn() }))
 vi.mock('@/modules/shop/lib/tracking/signature-capture', () => ({ captureSignature }))
 
-const { storeParcelReading } = await import('@/modules/shop/lib/tracking/store-reading')
+const { isOldDelivery, storeParcelReading } = await import('@/modules/shop/lib/tracking/store-reading')
 
 const ait = { trackingSource: 'ait' as const, outForDeliveryStages: [], deliveredStages: [], failedStages: [] }
 const parcel = { id: 'shp_1', orderId: 'ord_1', trackingStage: null, signatureUrl: null } as unknown as ShpShipment
@@ -208,5 +211,62 @@ describe('storeParcelReading and an AIT window', () => {
   it('lets the window be emailed once the parcel is out for delivery', async () => {
     await storeParcelReading(ait, parcel, reading({ stage: 'Out for delivery', outForDelivery: true, delivered: false, ...window }), 'Europe/London')
     expect(maybeSendCarrierWindowEmail).toHaveBeenCalledWith(parcel, expect.anything(), 'Europe/London', true)
+  })
+})
+
+// Staff moved the order back from Completed, and the courier's page still says
+// "Delivered" about the drop they undid. Read back in, it completed the order
+// again within the hour (order DW000322).
+describe('storeParcelReading on a parcel staff reopened', () => {
+  const reopenedAt = new Date('2026-12-16T11:30:00Z')
+  const reopened = { ...parcel, deliveryReopenedAt: reopenedAt } as ShpShipment
+
+  beforeEach(() => {
+    recordTrackingStage.mockClear()
+    recordTrackingCheck.mockClear()
+    recordCarrierReading.mockClear()
+    captureSignature.mockClear()
+  })
+
+  it('ignores a delivery the courier timed before the reopen', async () => {
+    const out = await storeParcelReading(ait, reopened, reading({
+      stage: 'Delivered', delivered: true, receivedBy: 'Alan', receivedAt: new Date('2026-12-15T10:00:00Z'),
+    }), 'Europe/London')
+    expect(out).toEqual({ delivered: false, moved: false, signatureStored: false })
+    expect(recordTrackingStage).not.toHaveBeenCalled()
+    expect(recordCarrierReading).not.toHaveBeenCalled()
+    expect(recordTrackingCheck).toHaveBeenCalledWith('shp_1')
+  })
+
+  it('takes a delivery the courier timed after the reopen', async () => {
+    const out = await storeParcelReading(ait, reopened, reading({
+      stage: 'Delivered', delivered: true, receivedAt: new Date('2026-12-17T09:00:00Z'),
+    }), 'Europe/London')
+    expect(out.delivered).toBe(true)
+    expect(recordTrackingStage).toHaveBeenCalledWith('shp_1', { stage: 'Delivered', delivered: true })
+    expect(recordTrackingCheck).not.toHaveBeenCalled()
+  })
+
+  it('still follows a parcel that is not delivered yet', async () => {
+    await storeParcelReading(ait, reopened, reading({ stage: 'Out for delivery', outForDelivery: true, delivered: false }), 'Europe/London')
+    expect(recordTrackingStage).toHaveBeenCalledWith('shp_1', { stage: 'Out for delivery', delivered: false })
+  })
+})
+
+describe('isOldDelivery', () => {
+  const reopened = { deliveryReopenedAt: new Date('2026-12-16T11:30:00Z') }
+  const at = (wallClock: string) => [{ at: wallClock, location: '', text: 'DELIVERED' }]
+
+  it('never applies to a parcel nobody reopened', () => {
+    expect(isOldDelivery({ deliveryReopenedAt: null }, { receivedAt: null, events: [] }, 'Europe/London')).toBe(false)
+  })
+
+  it('reads the newest history line in the site clock when no signing time is given', () => {
+    expect(isOldDelivery(reopened, { receivedAt: null, events: at('2026-12-16T11:00:00') }, 'Europe/London')).toBe(true)
+    expect(isOldDelivery(reopened, { receivedAt: null, events: at('2026-12-16T12:00:00') }, 'Europe/London')).toBe(false)
+  })
+
+  it('treats a delivery with no time at all as the old one', () => {
+    expect(isOldDelivery(reopened, { receivedAt: null, events: [] }, 'Europe/London')).toBe(true)
   })
 })

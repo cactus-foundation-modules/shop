@@ -72,6 +72,8 @@ function mapShipment(r: Record<string, unknown>): ShpShipment {
     deliveredAt: (r.delivered_at as Date | null) ?? null,
     // Migration 085.
     deliveredNotifiedAt: (r.delivered_notified_at as Date | null) ?? null,
+    // Migration 088.
+    deliveryReopenedAt: (r.delivery_reopened_at as Date | null) ?? null,
     trackingShortCode: (r.tracking_short_code as string | null) ?? null,
     // jsonb comes back as a parsed value, and one written by an older build
     // could be anything at all - so it is checked rather than cast. A row that
@@ -1331,6 +1333,10 @@ export async function recordPendingParcelLinks(shipmentId: string, codes: readon
  * list, and the parcel takes the last drop's once every box is in. The media
  * item itself stays in the library.
  *
+ * `delivery_reopened_at` is stamped, so the courier's page still saying
+ * "Delivered" about the old drop is not read back in as a fresh delivery
+ * (storeParcelReading).
+ *
  * Returns whether anything was reopened.
  */
 export async function reopenShipmentDelivery(shipmentId: string, orderId: string): Promise<boolean> {
@@ -1344,6 +1350,7 @@ export async function reopenShipmentDelivery(shipmentId: string, orderId: string
         "signature_key" = NULL,
         "delivery_photo_url" = NULL,
         "delivery_photo_key" = NULL,
+        "delivery_reopened_at" = CURRENT_TIMESTAMP,
         "updated_at" = CURRENT_TIMESTAMP
     WHERE "id" = ${shipmentId} AND "order_id" = ${orderId}
       AND ("delivered_at" IS NOT NULL OR "signed_at" IS NOT NULL
@@ -1361,6 +1368,10 @@ export async function reopenShipmentDelivery(shipmentId: string, orderId: string
  * `delivered_notified_at` stays, as everywhere: a customer told once is not
  * told again when the parcel is delivered a second time.
  *
+ * `delivery_reopened_at` is stamped for the same reason as there: a tracking
+ * link still saying "Delivered" about the old drop must not complete the order
+ * again on the next hourly check.
+ *
  * Returns how many parcels were reopened.
  */
 export async function reopenOrderDeliveries(orderId: string): Promise<number> {
@@ -1374,6 +1385,7 @@ export async function reopenOrderDeliveries(orderId: string): Promise<number> {
         "signature_key" = NULL,
         "delivery_photo_url" = NULL,
         "delivery_photo_key" = NULL,
+        "delivery_reopened_at" = CURRENT_TIMESTAMP,
         "updated_at" = CURRENT_TIMESTAMP
     WHERE "order_id" = ${orderId}
       AND ("delivered_at" IS NOT NULL OR "signed_at" IS NOT NULL
@@ -1410,6 +1422,8 @@ export async function forgetCourierReading(shipmentId: string, orderId: string):
         "tracking_stage_at" = NULL,
         "tracking_checked_at" = NULL,
         "tracking_events" = NULL,
+        -- A new link has no old delivery to ignore.
+        "delivery_reopened_at" = NULL,
         "updated_at" = CURRENT_TIMESTAMP
     FROM (SELECT "id", "delivered_at", "tracking_stage" FROM "shp_shipments" WHERE "id" = ${shipmentId}) old
     WHERE s."id" = old."id" AND s."order_id" = ${orderId}

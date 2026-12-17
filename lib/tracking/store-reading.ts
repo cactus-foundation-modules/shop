@@ -5,6 +5,7 @@ import {
   recordPendingParcelLinks,
   recordReceipt,
   recordSignature,
+  recordTrackingCheck,
   recordTrackingPageDetails,
   recordTrackingStage,
   recordVehiclePosition,
@@ -17,6 +18,7 @@ import { parseDeliveryPhoto, parseSignature } from '@/modules/shop/lib/tracking/
 import { captureSignature } from '@/modules/shop/lib/tracking/signature-capture'
 import { stageMeaning } from '@/modules/shop/lib/tracking/stage-meaning'
 import { courierTimesEmailable } from '@/modules/shop/lib/tracking/provisional-window'
+import { courierInstant } from '@/modules/shop/lib/tracking/courier-clock'
 import { windowForParcelOutToday } from '@/modules/shop/lib/tracking/out-for-delivery-window'
 import { wholeDayWindowDate } from '@/modules/shop/lib/delivery-slot'
 import { placePendingDpdLinks } from '@/modules/shop/lib/tracking/dpd-consignment'
@@ -38,6 +40,17 @@ export async function storeParcelReading(
   const stage = reading.stage
   const meaning = stageMeaning(courier, stage)
   const delivered = reading.delivered ?? meaning === 'delivered'
+
+  // Staff took this parcel back to "not delivered", and the courier's page is
+  // still describing the drop they undid. Nothing is written but the check
+  // time: no stamp, no stage, no proof, no emails. Left to run on, it stamped
+  // the parcel delivered again and the order completed itself within the hour
+  // (order DW000322).
+  if (delivered && isOldDelivery(parcel, reading, timezone)) {
+    await recordTrackingCheck(parcel.id)
+    return { delivered: false, moved: false, signatureStored: false }
+  }
+
   const moved = stage !== parcel.trackingStage
   // On the van means today, whatever later day the courier's page still has
   // (Palletways keep "due tomorrow" beside OUT FOR DELIVERY). Everything below
@@ -177,6 +190,26 @@ export async function storeParcelReading(
   }
 
   return { delivered, moved, signatureStored }
+}
+
+/**
+ * A "delivered" reading about a drop staff have since undone.
+ *
+ * Only a parcel staff reopened is asked (`deliveryReopenedAt`). Its reading
+ * counts as a new delivery when the courier's own time for it - who signed and
+ * when, else their newest history line - is after the reopen. With no time at
+ * all it is treated as the old drop: a courier that cannot say when gives no
+ * evidence of a second visit, and staff can still mark it delivered by hand.
+ */
+export function isOldDelivery(
+  parcel: Pick<ShpShipment, 'deliveryReopenedAt'>,
+  reading: Pick<ParcelReading, 'receivedAt' | 'events'>,
+  timezone: string,
+): boolean {
+  const reopenedAt = parcel.deliveryReopenedAt
+  if (!reopenedAt) return false
+  const when = reading.receivedAt ?? courierInstant(reading.events[0]?.at, timezone)
+  return !when || when.getTime() <= reopenedAt.getTime()
 }
 
 /** The box that landed last and came with a photograph - the parcel's proof
