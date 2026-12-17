@@ -268,6 +268,9 @@ export async function issueCreditNoteForRefund(
         taxBreakdown: money.taxBreakdown,
         wording,
         reason: refund.reason,
+        // What was kept back, so the document can say why the lines credit less
+        // than they were sold at (lib/refund-cancellation-charge.ts).
+        cancellationCharge: refund.cancellationCharge,
         issuedBy: opts.issuedBy,
         createdByUserId: opts.userId ?? null,
       })
@@ -409,6 +412,16 @@ async function emailCustomer(note: ShpCreditNote, wanted: boolean, config: ShpCo
   try {
     const siteUrl = note.seller?.siteUrl || getSiteUrl()
     const attachment = await creditNoteEmailAttachment(note.creditNoteNumber, config)
+    const symbol = note.currencySymbol || '£'
+    // A cancellation charge kept back goes into the reason line as well as
+    // having tags of its own. The reason block is in every shop's copy of this
+    // email, including ones an owner rewrote before the charge existed, so this
+    // is what makes sure the customer is told in words and not only on the PDF.
+    const charge = Number(note.cancellationCharge) || 0
+    const chargeSentence = charge > 0
+      ? `A cancellation charge of ${formatMoney(charge, symbol)} has been kept back, so this is the amount paid less that charge.`
+      : ''
+    const creditReason = [note.reason?.trim() ?? '', chargeSentence].filter(Boolean).join(' ')
     await sendShopEmail(
       'CREDIT_NOTE_ISSUED',
       to,
@@ -418,13 +431,15 @@ async function emailCustomer(note: ShpCreditNote, wanted: boolean, config: ShpCo
         creditNoteNumber: note.creditNoteNumber,
         invoiceNumber: note.invoiceNumber,
         creditNoteUrl: siteUrl ? `${siteUrl}${creditNotePath(note.creditNoteNumber)}` : '',
-        creditAmount: formatMoney(note.total, note.currencySymbol || '£'),
-        creditReason: note.reason ?? '',
+        creditAmount: formatMoney(note.total, symbol),
+        creditReason,
+        cancellationCharge: charge > 0 ? formatMoney(charge, symbol) : '',
+        hasCancellationCharge: charge > 0 ? 'true' : 'false',
         ...orderTrackingVars({ orderNumber: note.orderNumber }, config),
         // The template has always had a {{#if hasReason}} block and nothing has
         // ever set the flag, so the reason a refund was given has never once
         // been printed. A conditional whose flag is never passed drops silently.
-        hasReason: note.reason?.trim() ? 'true' : 'false',
+        hasReason: creditReason ? 'true' : 'false',
         hasCreditNotePdf: attachment ? 'true' : 'false',
         hasCreditNoteLink: !attachment && siteUrl ? 'true' : 'false',
       },

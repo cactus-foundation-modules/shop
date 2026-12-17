@@ -5,6 +5,7 @@ import { formatMoney } from '@/modules/shop/lib/money'
 import { useCurrencySymbol } from '@/modules/shop/components/admin/use-currency-symbol'
 import { refundNoticeText, type ShpRefundNoticeSource } from '@/modules/shop/lib/payments/refund-notice'
 import { paidPerUnitSplit } from '@/modules/shop/lib/request-refund-lines'
+import { keepCancellationCharge } from '@/modules/shop/lib/refund-cancellation-charge'
 
 type OrderItem = {
   id: string; productName: string; quantity: number; unitPrice: string; total: string; taxAmount: string; refundedQty: number; isPreOrder: boolean
@@ -72,27 +73,45 @@ export function RefundModal({ orderId, items, paymentMethod, refundNotice, taxMo
   // then the stock, the credit note and the books follow as for any refund,
   // without asking the provider for the money a second time.
   const [alreadyRefunded, setAlreadyRefunded] = useState(false)
+  // A cancellation charge kept back out of the refund, tax included - typed as
+  // the customer would see it. Empty means none. Shared across the lines (and
+  // the delivery) by lib/refund-cancellation-charge.ts - here for the preview,
+  // on the server for real - so the items still come back and the credit note
+  // still names them, for less money, with the charge printed beneath.
+  const [chargeText, setChargeText] = useState('')
 
   const selected = refundable
     .map((item) => ({ item, quantity: quantities[item.id] ?? 0 }))
     .filter((x) => x.quantity > 0)
   const deliveryAmount = withDelivery ? refundableDelivery : 0
-  const totalAmount = selected.reduce((sum, x) => sum + perUnit(x.item) * x.quantity, 0) + deliveryAmount
+  const fullLines = selected.map((x) => ({
+    orderItemId: x.item.id,
+    quantity: x.quantity,
+    amount: Number((perUnit(x.item) * x.quantity).toFixed(2)),
+  }))
+  const charge = chargeText.trim() === '' ? 0 : Number(chargeText)
+  const nothingChosen = selected.length === 0 && !(deliveryAmount > 0)
+  const withCharge = nothingChosen ? null : keepCancellationCharge(fullLines, deliveryAmount, charge)
+  const chargeError = withCharge && !withCharge.ok ? withCharge.error : null
+  const totalAmount = withCharge?.ok
+    ? withCharge.refund
+    : selected.reduce((sum, x) => sum + perUnit(x.item) * x.quantity, 0) + deliveryAmount
+  const kept = withCharge?.ok ? withCharge.kept : 0
 
   async function submit() {
-    if (selected.length === 0 && !(deliveryAmount > 0)) return
+    if (nothingChosen || !withCharge?.ok) return
     setSaving(true)
     setError(null)
     const res = await fetch(`/api/m/shop/admin/orders/${orderId}/refund`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         reason: reason || null,
-        items: selected.map((x) => ({
-          orderItemId: x.item.id,
-          quantity: x.quantity,
-          amount: Number((perUnit(x.item) * x.quantity).toFixed(2)),
-        })),
+        // At full value, with the charge beside them: the server shares it off
+        // the lines itself (the same sum this screen previews), records it on
+        // the refund, and prints it on the credit note.
+        items: fullLines,
         shippingAmount: deliveryAmount > 0 ? Number(deliveryAmount.toFixed(2)) : undefined,
+        cancellationCharge: kept > 0 ? kept : undefined,
         alreadyRefunded: alreadyRefunded || undefined,
       }),
     })
@@ -184,12 +203,26 @@ export function RefundModal({ orderId, items, paymentMethod, refundNotice, taxMo
               </span>
             </label>
           )}
+          <label>
+            Cancellation charge to keep, in {currencySymbol}, VAT included (optional)
+            <input
+              type="number" min={0} step="0.01" inputMode="decimal" value={chargeText} placeholder="0.00"
+              onChange={(e) => setChargeText(e.target.value)}
+              aria-invalid={chargeError ? true : undefined}
+              style={{ display: 'block', width: 140, padding: '0.25rem 0.5rem', borderRadius: 6, border: '1px solid var(--color-border)', marginTop: '0.25rem' }}
+            />
+            <span style={{ display: 'block', fontSize: '0.8125rem', color: 'var(--color-text-secondary)', marginTop: '0.25rem' }}>
+              Taken off the refund and kept. The items still come back, and the credit note shows the charge.
+            </span>
+          </label>
+          {chargeError && <p style={{ color: 'var(--color-danger)', fontSize: '0.875rem' }}>{chargeError}</p>}
           <label>Reason (optional)<textarea value={reason} onChange={(e) => setReason(e.target.value)} style={{ width: '100%', padding: '0.5rem', borderRadius: 6, border: '1px solid var(--color-border)', marginTop: '0.25rem' }} /></label>
+          {kept > 0 && <p>Cancellation charge kept: {formatMoney(kept, currencySymbol)}</p>}
           <p style={{ fontWeight: 600 }}>Total refund: {formatMoney(totalAmount, currencySymbol)}</p>
         </div>
         <div style={{ padding: '0.75rem 1.25rem', borderTop: '1px solid var(--color-border)', display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
           <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
-          <button type="button" className="btn btn-primary" disabled={saving || (selected.length === 0 && !(deliveryAmount > 0))} onClick={submit}>{saving ? 'Refunding…' : alreadyRefunded ? 'Record refund' : 'Confirm refund'}</button>
+          <button type="button" className="btn btn-primary" disabled={saving || nothingChosen || Boolean(chargeError)} onClick={submit}>{saving ? 'Refunding…' : alreadyRefunded ? 'Record refund' : 'Confirm refund'}</button>
         </div>
       </div>
     </div>

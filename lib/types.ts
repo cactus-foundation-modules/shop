@@ -773,6 +773,9 @@ export type ShpRefund = {
   /** The delivery charge handed back with this refund, tax and all - part of
    *  `amount`, not on top of it. "0.00" on a refund of goods only. */
   shippingAmount: string
+  /** A cancellation charge kept back out of this refund, tax included - NOT
+   *  part of `amount`, which is what actually went back. "0.00" for none. */
+  cancellationCharge: string
   createdBy: string
   createdAt: Date
 }
@@ -1239,6 +1242,10 @@ export type ShpCreditNote = {
   taxBreakdown: ShpInvoiceTaxRow[]
   wording: ShpInvoiceWording
   reason: string | null
+  /** The cancellation charge kept back from the refund behind this note, tax
+   *  included, snapshotted when it was raised. "0.00" for none. Printed under
+   *  the totals: it is why the lines credit less than they were sold at. */
+  cancellationCharge: string
   issuedBy: 'AUTO' | 'MANUAL'
   createdByUserId: string | null
   sinkResults: ShpInvoiceSinkResult[]

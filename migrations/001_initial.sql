@@ -798,6 +798,9 @@ CREATE TABLE IF NOT EXISTS "shp_refunds" (
     -- The delivery part of the refund, tax and all, included in "amount".
     -- See migration 060.
     "shipping_amount" NUMERIC(10,2) NOT NULL DEFAULT 0,
+    -- A cancellation charge kept back out of this refund, tax included. NOT
+    -- part of "amount". See migration 089.
+    "cancellation_charge" NUMERIC(10,2) NOT NULL DEFAULT 0,
     "created_by" TEXT NOT NULL,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -1515,6 +1518,10 @@ CREATE TABLE IF NOT EXISTS "shp_credit_notes" (
     "wording" JSONB NOT NULL DEFAULT '{}',
 
     -- Why the money went back, in the words whoever refunded it typed.
+    -- The cancellation charge kept back from the refund behind it, snapshotted
+    -- and printed under the totals. See migration 089.
+    "cancellation_charge" NUMERIC(10,2) NOT NULL DEFAULT 0,
+
     "reason" TEXT,
 
     -- AUTO for one raised off the back of a refund, MANUAL for one somebody

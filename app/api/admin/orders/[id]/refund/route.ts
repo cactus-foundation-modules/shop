@@ -6,6 +6,7 @@ import { listRefundsForOrder, processRefund } from '@/modules/shop/lib/db/refund
 import { creditNoteForSettledRefund } from '@/modules/shop/lib/credit-notes'
 import { refundRouteForOrder } from '@/modules/shop/lib/payments/order-refund-route'
 import { withinRemaining } from '@/modules/shop/lib/request-refund-lines'
+import { keepCancellationCharge } from '@/modules/shop/lib/refund-cancellation-charge'
 import { ORDER_LINE_BATCH_MAX, ORDER_LINE_BATCH_MAX_MESSAGE } from '@/modules/shop/lib/order-line-limits'
 
 // Both bounded. The item list at what one order can hold, because prepareRefund
@@ -19,6 +20,11 @@ import { ORDER_LINE_BATCH_MAX, ORDER_LINE_BATCH_MAX_MESSAGE } from '@/modules/sh
 // items that was for, so this is how the owner tells the shop, and the stock,
 // the credit note and the books then follow as they would for any refund. No
 // money is sent for it: it has gone already.
+//
+// `cancellationCharge` is a sum kept back out of the refund, tax included: the
+// lines and delivery arrive at their full value and the charge is shared off
+// them here, on the server, so what is sent and what is recorded can never
+// disagree about where it came from.
 const Body = z.object({
   reason: z.string().max(2000, 'Keep the reason under 2000 characters.').nullable().optional(),
   items: z
@@ -26,6 +32,7 @@ const Body = z.object({
     .max(ORDER_LINE_BATCH_MAX, ORDER_LINE_BATCH_MAX_MESSAGE),
   shippingAmount: z.number().nonnegative().max(1_000_000).optional(),
   alreadyRefunded: z.boolean().optional(),
+  cancellationCharge: z.number().nonnegative('The cancellation charge must be nothing, or an amount.').max(1_000_000).optional(),
 }).refine((body) => body.items.length > 0 || (body.shippingAmount ?? 0) > 0, { message: 'Choose something to refund.' })
 
 // PROTECTED - per-item refund. processRefund serialises concurrent refunds on
@@ -59,13 +66,19 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   // the cap below then turns the whole refund down. Pennies over come off the
   // largest line, as they do when a customer's request is approved; anything
   // more than that is left for the cap to refuse in its own words.
-  const shippingAmount = parsed.data.shippingAmount ?? 0
-  const asked = parsed.data.items.reduce((sum, i) => sum + i.amount, 0) + shippingAmount
+  const fullShipping = parsed.data.shippingAmount ?? 0
+  const asked = parsed.data.items.reduce((sum, i) => sum + i.amount, 0) + fullShipping
   const gone = (await listRefundsForOrder(id))
     .filter((refund) => refund.status === 'COMPLETED' || refund.status === 'PENDING')
     .reduce((sum, refund) => sum + Number(refund.amount), 0)
   const over = Math.round((asked - (Number(order.total) - gone)) * 100) / 100
-  const items = over > 0 && over <= 0.05 ? withinRemaining(parsed.data.items, Number(order.total) - gone - shippingAmount) : parsed.data.items
+  const fullItems = over > 0 && over <= 0.05 ? withinRemaining(parsed.data.items, Number(order.total) - gone - fullShipping) : parsed.data.items
+
+  // Then the cancellation charge, where there is one, off what is left.
+  const charged = keepCancellationCharge(fullItems, fullShipping, parsed.data.cancellationCharge ?? 0)
+  if (!charged.ok) return NextResponse.json({ error: charged.error }, { status: 400 })
+  const items = charged.items
+  const shippingAmount = charged.shippingAmount
   const totalAmount = items.reduce((sum, i) => sum + i.amount, 0) + shippingAmount
 
   const outcome = await processRefund({
@@ -74,6 +87,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     createdBy: gate.user.id,
     items,
     shippingAmount,
+    cancellationCharge: charged.kept,
     performRefund: async (idempotencyKey) => {
       if (parsed.data.alreadyRefunded) return { success: true, providerRefundId: null }
       const result = await provider.refundOrder({

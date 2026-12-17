@@ -65,6 +65,10 @@ export type CreditDocMeta = {
   creditNoteNumber: string
   /** Why the money went back, where somebody said. */
   reason: string | null
+  /** A cancellation charge kept back from the refund, tax included, as a
+   *  number. Zero for none. Optional so a context built before it existed -
+   *  or by a caller that has no refund behind it - reads as none. */
+  cancellationCharge?: number
 }
 
 // Every block that reads the invoice. The style block and the divider are not
@@ -265,6 +269,10 @@ export function creditNoteDocContext(
     // hide themselves once the money is in - the bank details in particular -
     // have no business on a document that gives money back.
     paid: true,
-    credit: { creditNoteNumber: note.creditNoteNumber, reason: note.reason },
+    credit: {
+      creditNoteNumber: note.creditNoteNumber,
+      reason: note.reason,
+      cancellationCharge: Number(note.cancellationCharge) || 0,
+    },
   }
 }

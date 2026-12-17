@@ -62,6 +62,8 @@ function mapCreditNote(r: Record<string, unknown>): ShpCreditNote {
     taxBreakdown: (Array.isArray(r.tax_breakdown) ? r.tax_breakdown : []) as ShpInvoiceTaxRow[],
     wording: (r.wording ?? {}) as ShpInvoiceWording,
     reason: (r.reason as string | null) ?? null,
+    // Absent before migration 089.
+    cancellationCharge: r.cancellation_charge != null ? decimal(r.cancellation_charge) : '0.00',
     issuedBy: r.issued_by as 'AUTO' | 'MANUAL',
     createdByUserId: (r.created_by_user_id as string | null) ?? null,
     sinkResults: (Array.isArray(r.sink_results) ? r.sink_results : []) as ShpInvoiceSinkResult[],
@@ -121,6 +123,9 @@ export type InsertCreditNoteInput = {
   taxBreakdown: ShpInvoiceTaxRow[]
   wording: ShpInvoiceWording
   reason: string | null
+  /** Kept back from the refund behind it, tax included. Optional: a credit
+   *  note with no refund behind it (a reissue) has none. */
+  cancellationCharge?: string
   issuedBy: 'AUTO' | 'MANUAL'
   createdByUserId: string | null
 }
@@ -142,7 +147,7 @@ export async function insertCreditNote(
         "tax_point_date", "currency", "currency_symbol", "tax_mode",
         "subtotal", "shipping_amount", "tax_amount", "total",
         "seller", "customer", "lines", "tax_breakdown", "wording",
-        "reason", "issued_by", "created_by_user_id"
+        "reason", "cancellation_charge", "issued_by", "created_by_user_id"
       ) VALUES (
         ${input.orderId}, ${input.orderNumber}, ${input.creditNoteNumber}, ${input.invoiceId},
         ${input.invoiceNumber}, ${input.refundId},
@@ -152,7 +157,7 @@ export async function insertCreditNote(
         ${JSON.stringify(input.seller)}::jsonb, ${JSON.stringify(input.customer)}::jsonb,
         ${JSON.stringify(input.lines)}::jsonb, ${JSON.stringify(input.taxBreakdown)}::jsonb,
         ${JSON.stringify(input.wording)}::jsonb,
-        ${input.reason}, ${input.issuedBy}, ${input.createdByUserId}
+        ${input.reason}, ${input.cancellationCharge ?? '0.00'}::numeric, ${input.issuedBy}, ${input.createdByUserId}
       )
       RETURNING *
     `

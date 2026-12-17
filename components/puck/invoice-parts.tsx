@@ -902,6 +902,17 @@ export function ShopInvoiceTotals(props: TotalsProps) {
         <dt className="shp-inv-grand">{props.totalLabel?.trim() || 'Total'}</dt>
         <dd className="shp-inv-grand">{formatMoney(invoice.total, symbol)}</dd>
       </dl>
+      {/* A credit note whose refund kept a cancellation charge back. Its lines
+          credit less than they were sold at, and without this sentence nothing
+          on the page says why. Under the total rather than a row above it: it
+          is what was NOT credited, and a row in the sum would make the
+          arithmetic read wrong by exactly the charge. */}
+      {credit && (credit.cancellationCharge ?? 0) > 0 && (
+        <p className="shp-inv-paid" style={{ ...font, ...sizeVars({ '--shp-inv-paid-size': props.paidPt }) }}>
+          A cancellation charge of {formatMoney(credit.cancellationCharge, symbol)}
+          {tax > 0 ? ` (${taxLabel} included)` : ''} has been kept back and is not refunded.
+        </p>
+      )}
       {props.showPaid !== 'no' && (
         <p className="shp-inv-paid" style={{ ...font, ...sizeVars({ '--shp-inv-paid-size': props.paidPt }) }}>
           {/* "Paid in full - thank you" on a refund would be quite the insult,

@@ -19,6 +19,8 @@ function mapRefund(r: Record<string, unknown>): ShpRefund {
     nettedOffInvoiceId: (r.netted_off_invoice_id as string | null) ?? null,
     // Absent before migration 060, when no refund could carry delivery.
     shippingAmount: r.shipping_amount != null ? (r.shipping_amount as { toString(): string }).toString() : '0.00',
+    // Absent before migration 089, when no refund could keep a charge back.
+    cancellationCharge: r.cancellation_charge != null ? (r.cancellation_charge as { toString(): string }).toString() : '0.00',
     createdBy: r.created_by as string,
     createdAt: r.created_at as Date,
   }
@@ -195,6 +197,10 @@ export type ProcessRefundInput = {
   // before delivery could be refunded at all. May be the whole refund, with no
   // lines, where only the delivery is going back.
   shippingAmount?: number
+  // A cancellation charge kept back, tax included, already taken off `items`
+  // and `shippingAmount` (lib/refund-cancellation-charge.ts). Recorded, never
+  // added: it is what did NOT go back, and the caps below are about what did.
+  cancellationCharge?: number
   // Performs the actual provider-side refund, given the freshly-created refund
   // row id to use as the provider idempotency key. Invoked with NO database
   // transaction open - see processRefund for how concurrent refunds on one
@@ -368,9 +374,10 @@ async function prepareRefund(input: ProcessRefundInput): Promise<PreparedRefund 
     // reservation - it has to be committed before the provider is called, which
     // is exactly why the call can safely happen outside a transaction.
     const created = await tx.$queryRaw<[{ id: string }]>`
-      INSERT INTO "shp_refunds" ("order_id", "amount", "shipping_amount", "reason", "status", "created_by", "intended_items")
+      INSERT INTO "shp_refunds" ("order_id", "amount", "shipping_amount", "cancellation_charge", "reason", "status", "created_by", "intended_items")
       VALUES (
-        ${input.orderId}, ${totalAmount}, ${shippingAmount}, ${input.reason}, 'PENDING', ${input.createdBy},
+        ${input.orderId}, ${totalAmount}, ${shippingAmount}, ${Math.round(Math.max(input.cancellationCharge ?? 0, 0) * 100) / 100},
+        ${input.reason}, 'PENDING', ${input.createdBy},
         -- Park what this refund is meant to cover. If the process dies before the
         -- outcome is recorded, this is the only surviving record of which units
         -- were involved, and reconcileStaleRefunds needs it to settle the row.

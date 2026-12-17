@@ -518,7 +518,10 @@ export const shopEmailTemplates: EmailTemplateDef[] = [
     // bad day: a customer with neither the file nor the link has nothing.
     bodyHtml:
       '<p>Hi {{customerName}},</p><p>We have refunded {{creditAmount}} against order <strong>{{orderNumber}}</strong>, and here is the credit note for your records.</p>{{#if hasReason}}<p>Reason: {{creditReason}}</p>{{/if}}{{#if hasCreditNotePdf}}<p>Credit note <strong>{{creditNoteNumber}}</strong> is attached to this email as a PDF.</p>{{/if}}{{#if hasCreditNoteLink}}<p><a href="{{creditNoteUrl}}">View credit note {{creditNoteNumber}}</a></p>{{/if}}<p>Depending on your bank the money can take a few working days to show up.</p>{{#if hasOrderUrl}}<p>Keep track of your order at <a href="{{orderUrl}}">{{orderUrl}}</a></p>{{/if}}',
-    mergeTags: ['customerName', 'orderNumber', 'creditNoteNumber', 'creditNoteUrl', 'creditAmount', 'creditReason', 'hasReason', 'hasCreditNotePdf', 'hasCreditNoteLink', 'invoiceNumber', 'shopName', 'orderUrl', 'hasOrderUrl'],
+    // {{creditReason}} already ends with a sentence about any cancellation
+    // charge kept back; {{cancellationCharge}} and {{#if hasCancellationCharge}}
+    // are there for an owner who would rather say it their own way.
+    mergeTags: ['customerName', 'orderNumber', 'creditNoteNumber', 'creditNoteUrl', 'creditAmount', 'creditReason', 'hasReason', 'cancellationCharge', 'hasCancellationCharge', 'hasCreditNotePdf', 'hasCreditNoteLink', 'invoiceNumber', 'shopName', 'orderUrl', 'hasOrderUrl'],
     transactional: true,
   },
   // The pair of documents raised when the company on an invoice changes. One
