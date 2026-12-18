@@ -53,6 +53,7 @@ function reading(patch: Partial<ParcelReading>): ParcelReading {
     destinationLng: null,
     consignment: null,
     scheduledDate: null,
+    carrierDetails: null,
     ...patch,
   }
 }
