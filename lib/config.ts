@@ -701,6 +701,25 @@ export const ShpConfigSchema = z.object({
     .refine((v) => v === '' || /^(https?:\/\/|\/)/i.test(v), 'Must be a web address or a path on this site')
     .default(''),
 
+  // The hours the shop delivers in, 'HH:MM' each, and the window a customer is
+  // ever told is trimmed to fit them. A courier who says "07:00 to 10:00" is
+  // passed on as "08:00 to 10:00" when the shop delivers from 08:00, and
+  // "17:00 to 19:00" as "17:00 to 18:00" when it stops at 18:00 - the customer
+  // hears the shop's promise, not the courier's whole round.
+  //
+  // Empty, or an end that is not after the start, means no trimming at all,
+  // which is how every shop starts: nothing changes until an owner says so.
+  // See clampToDeliveryHours in lib/delivery-slot.ts for the edges - a window
+  // wholly outside the hours, a "by 17:00" deadline, a whole-day booking.
+  deliveryHoursStart: z
+    .string()
+    .refine((v) => v === '' || /^([01]\d|2[0-3]):[0-5]\d$/.test(v), 'A time like 08:00, or empty')
+    .default(''),
+  deliveryHoursEnd: z
+    .string()
+    .refine((v) => v === '' || /^([01]\d|2[0-3]):[0-5]\d$/.test(v), 'A time like 18:00, or empty')
+    .default(''),
+
   // -------------------------------------------------------------------------
   // Invoices
   // -------------------------------------------------------------------------

@@ -79,7 +79,7 @@ vi.mock('@/modules/shop/lib/order-completed-hooks', () => ({ notifyOrderComplete
 vi.mock('@/modules/shop/lib/order-status-money', () => ({ statusChangeRefusal: () => null }))
 vi.mock('@/modules/shop/lib/order-items-email', () => ({ renderOrderItemsEmailTable: async () => '', renderOrderItemsTable: () => '' }))
 vi.mock('@/modules/shop/lib/email', () => ({ customerReferenceVars: () => ({}) }))
-vi.mock('@/modules/shop/lib/delivery-slot', () => ({ dispatchDeliveryVars: () => ({}) }))
+vi.mock('@/modules/shop/lib/delivery-slot', () => ({ dispatchDeliveryVars: () => ({}), deliveryHoursFromConfig: () => null }))
 vi.mock('@/modules/shop/lib/order-tracking', () => ({ orderTrackingUrl: () => '' }))
 vi.mock('@/modules/shop/lib/order-display', () => ({ formatDeliveredDay: () => 'Tuesday the 8th of December' }))
 vi.mock('@/lib/config/timezone.server', () => ({ getSiteTimezone: async () => 'Europe/London' }))

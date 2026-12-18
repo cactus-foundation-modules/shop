@@ -1,5 +1,6 @@
 import {
   deliveryBookingForShipment,
+  deliveryHoursFromConfig,
   deliveryProgress,
   formatDeliveryDayRelative,
   formatDeliveryWindowSpoken,
@@ -120,12 +121,12 @@ export type DeliveryDelayNote = {
 export const DEFAULT_TRACKING_LABEL = 'Track your parcel'
 
 export function parcelDelivery(
-  config: Pick<ShpConfig, 'deliveryCouriers'>,
+  config: Pick<ShpConfig, 'deliveryCouriers'> & Partial<Pick<ShpConfig, 'deliveryHoursStart' | 'deliveryHoursEnd'>>,
   shipment: ShpShipmentWithItems,
   now: Date,
   timezone: string,
 ): ParcelDelivery {
-  const booked = deliveryBookingForShipment(shipment, timezone)
+  const booked = deliveryBookingForShipment(shipment, timezone, { hours: deliveryHoursFromConfig(config) })
   const today = nowInTimezone(now, timezone).date
   const delayKind = currentDelay(shipment, booked.date, today)
   // Waiting on a new day: whatever is still on the parcel is the day that fell

@@ -10,6 +10,7 @@ import {
   type SaveOptions,
 } from '@/modules/shop/components/admin/CourierEditModal'
 import { ArrowDownIcon, ArrowUpIcon } from '@/modules/shop/components/admin/courier-icons'
+import { DeliveryHoursSetting } from '@/modules/shop/components/admin/DeliveryHoursSetting'
 import { LiveMapVanPicture } from '@/modules/shop/components/admin/LiveMapVanPicture'
 import { couriersCss } from '@/modules/shop/components/admin/couriers-css'
 import { AlertIcon } from '@/modules/shop/components/admin/order-icons'
@@ -256,6 +257,8 @@ export function CourierSettingsPanel() {
 
       {message && <p className="scr-status scr-status--ok" role="status">{message}</p>}
       {moveError && <p className="scr-status scr-status--err" role="alert">{moveError}</p>}
+
+      <DeliveryHoursSetting />
 
       <LiveMapVanPicture />
 

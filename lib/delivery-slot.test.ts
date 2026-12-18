@@ -388,7 +388,7 @@ describe('dispatchDeliveryVars', () => {
     ({ deliveryDate, deliverySlotStart, deliverySlotEnd })
 
   it('gives the day alone when no window was booked', () => {
-    expect(dispatchDeliveryVars([parcel('2026-09-29')])).toEqual({
+    expect(dispatchDeliveryVars([parcel('2026-09-29')], null)).toEqual({
       deliveryDay: 'Tuesday 29th of September',
       deliveryWindow: '',
       deliveryWhen: 'Tuesday 29th of September',
@@ -400,28 +400,28 @@ describe('dispatchDeliveryVars', () => {
   })
 
   it('joins the window on when there is one', () => {
-    const out = dispatchDeliveryVars([parcel('2026-09-29', '10:00', '13:00')])
+    const out = dispatchDeliveryVars([parcel('2026-09-29', '10:00', '13:00')], null)
     expect(out.deliveryWhen).toBe('Tuesday 29th of September, between 10:00 and 13:00')
     expect(out.hasDeliveryWindow).toBe('true')
   })
 
   it('says nothing when no parcel has a day', () => {
-    expect(dispatchDeliveryVars([parcel(null), parcel('not a date')]).hasDeliveryDay).toBe('false')
-    expect(dispatchDeliveryVars([]).deliveryWhen).toBe('')
+    expect(dispatchDeliveryVars([parcel(null), parcel('not a date')], null).hasDeliveryDay).toBe('false')
+    expect(dispatchDeliveryVars([], null).deliveryWhen).toBe('')
   })
 
   it('says nothing when parcels arrive on different days', () => {
-    expect(dispatchDeliveryVars([parcel('2026-09-29'), parcel('2026-10-01')]).deliveryDay).toBe('')
+    expect(dispatchDeliveryVars([parcel('2026-09-29'), parcel('2026-10-01')], null).deliveryDay).toBe('')
   })
 
   it('gives the shared day but no window when the windows differ', () => {
-    const out = dispatchDeliveryVars([parcel('2026-09-29', '10:00', '13:00'), parcel('2026-09-29', '13:00', '16:00')])
+    const out = dispatchDeliveryVars([parcel('2026-09-29', '10:00', '13:00'), parcel('2026-09-29', '13:00', '16:00')], null)
     expect(out.deliveryWhen).toBe('Tuesday 29th of September')
     expect(out.hasDeliveryWindow).toBe('false')
   })
 
   it('ignores an undated parcel alongside a dated one', () => {
-    expect(dispatchDeliveryVars([parcel(null), parcel('2026-09-29')]).deliveryDay).toBe('Tuesday 29th of September')
+    expect(dispatchDeliveryVars([parcel(null), parcel('2026-09-29')], null).deliveryDay).toBe('Tuesday 29th of September')
   })
 })
 

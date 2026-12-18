@@ -2,7 +2,7 @@ import { claimDelayAnsweredByCourier, getShipmentsForOrder, recordToldWindow, se
 import { getOrderById } from '@/modules/shop/lib/db/orders'
 import { notifyOrderCustomer } from '@/modules/shop/lib/order-notify'
 import { parcelEmailVars } from '@/modules/shop/lib/delivery-slot-email'
-import { deliveryBookingForShipment, formatDeliveryDay, formatDeliveryDayWhen, formatDeliveryWindow, isWholeDayWindow, slotTimeFromInstant, toldWindowKey } from '@/modules/shop/lib/delivery-slot'
+import { deliveryBookingForShipment, deliveryHoursFromConfig, formatDeliveryDay, formatDeliveryDayWhen, formatDeliveryWindow, isWholeDayWindow, slotTimeFromInstant, toldWindowKey } from '@/modules/shop/lib/delivery-slot'
 import { delayNoteForCustomer, isStaleCarrierWindow, type DelayKind } from '@/modules/shop/lib/delivery-delay'
 import { calendarDateIn } from '@/lib/config/timezone'
 import { getSiteTimezone } from '@/lib/config/timezone.server'
@@ -70,8 +70,9 @@ async function stampWhenItCarriesTheWindow(shipment: ShpShipment, vars: Record<s
 /** The booking as an email may word it: without the courier's own times when
  *  their tracking page shows a holding window (lib/tracking/provisional-window.ts). */
 async function emailBooking(shipment: ShpShipment) {
-  const courierTimes = parcelCourierTimesEmailable(await getShopConfigCached(), shipment)
-  return deliveryBookingForShipment(shipment, await getSiteTimezone(), { courierTimes })
+  const config = await getShopConfigCached()
+  const courierTimes = parcelCourierTimesEmailable(config, shipment)
+  return deliveryBookingForShipment(shipment, await getSiteTimezone(), { courierTimes, hours: deliveryHoursFromConfig(config) })
 }
 
 async function loadParcel(orderId: string, shipmentId: string) {

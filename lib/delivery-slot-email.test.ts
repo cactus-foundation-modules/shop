@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest'
 import * as slotEmail from '@/modules/shop/lib/delivery-slot-email'
 import { claimCourierDay, claimMovedWindowNotification, claimSlotNotification } from '@/modules/shop/lib/db/shipments'
 import { getOrderById } from '@/modules/shop/lib/db/orders'
+import { getShopConfigCached } from '@/modules/shop/lib/config'
 
 vi.mock('@/modules/shop/lib/db/shipments', () => ({
   claimCourierDay: vi.fn(),
@@ -12,6 +13,9 @@ vi.mock('@/modules/shop/lib/db/shipments', () => ({
 // The day email's first read. Null ends it there: what is under test is
 // whether it was set off, not what it says.
 vi.mock('@/modules/shop/lib/db/orders', () => ({ getOrderById: vi.fn(async () => null) }))
+// The shop's delivery hours, read when a moved window is recorded. None by
+// default; one test sets them.
+vi.mock('@/modules/shop/lib/config', () => ({ getShopConfigCached: vi.fn(async () => ({})) }))
 
 const parcel = {
   id: 'shp_1',
@@ -223,6 +227,14 @@ describe('maybeSendCarrierWindowEmail', () => {
 
       expect(sent).toBe(false)
       expect(claimMovedWindowNotification).not.toHaveBeenCalled()
+    })
+
+    it('records the new window trimmed to the shop\u2019s delivery hours', async () => {
+      vi.mocked(getShopConfigCached).mockResolvedValueOnce({ deliveryHoursStart: '09:00', deliveryHoursEnd: '18:00' } as Awaited<ReturnType<typeof getShopConfigCached>>)
+      const sent = await slotEmail.maybeSendCarrierWindowEmail(told, saturday, 'Europe/London', true)
+
+      expect(sent).toBe(true)
+      expect(claimMovedWindowNotification).toHaveBeenCalledWith('shp_1', 'ord_1', '2026-10-16 11:56-12:56', '2026-10-17 09:00-09:18')
     })
 
     it('does not send twice when another run has already claimed the move', async () => {

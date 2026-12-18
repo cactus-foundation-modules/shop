@@ -90,13 +90,65 @@ export function bookedDayStands(shipment: { deliveryDate: string | null } & Dela
   return isDeliveryDate(date) && !isStaleCarrierWindow(shipment, date)
 }
 
+/** The hours the shop delivers in, as set in its settings. */
+export type DeliveryHours = { start: string; end: string }
+
+/**
+ * The shop's delivery hours from its settings, or null when it has none: an
+ * end missing, or not after the start, means no trimming rather than a guess.
+ */
+export function deliveryHoursFromConfig(config: { deliveryHoursStart?: string; deliveryHoursEnd?: string }): DeliveryHours | null {
+  const start = config.deliveryHoursStart ?? ''
+  const end = config.deliveryHoursEnd ?? ''
+  if (!isSlotTime(start) || !isSlotTime(end) || slotMinutes(end) <= slotMinutes(start)) return null
+  return { start, end }
+}
+
+/**
+ * A window trimmed to the hours the shop delivers in: a courier's 07:00 to
+ * 10:00 is passed on as 08:00 to 10:00 when the shop starts at 08:00, and
+ * 17:00 to 19:00 as 17:00 to 18:00 when it stops at 18:00.
+ *
+ * Left exactly as it is when:
+ *   - there are no hours set, or either end is not a time;
+ *   - it is the whole day, which is a day and not a window (isWholeDayWindow);
+ *   - it lies wholly outside the hours. Trimming 19:00 to 21:00 to fit 08:00
+ *     to 18:00 leaves nothing, and the courier's own time is the truth about
+ *     when they will knock - better passed on than swallowed.
+ *
+ * A deadline ("by 19:00", carried as 00:00 to 19:00 - see isDueByWindow) has
+ * only its end trimmed: "by 18:00". Moving its start would turn a deadline
+ * into a window the courier never gave.
+ */
+export function clampToDeliveryHours(
+  start: string | null,
+  end: string | null,
+  hours: DeliveryHours | null | undefined,
+): { slotStart: string | null; slotEnd: string | null } {
+  const unchanged = { slotStart: start, slotEnd: end }
+  if (!hours || !isSlotTime(start) || !isSlotTime(end) || isWholeDayWindow(start, end)) return unchanged
+  if (isDueByWindow(start, end)) {
+    return slotMinutes(end) > slotMinutes(hours.end) ? { slotStart: start, slotEnd: hours.end } : unchanged
+  }
+  const from = slotMinutes(start) < slotMinutes(hours.start) ? hours.start : start
+  const to = slotMinutes(end) > slotMinutes(hours.end) ? hours.end : end
+  if (slotMinutes(to) <= slotMinutes(from)) return unchanged
+  return { slotStart: from, slotEnd: to }
+}
+
 /** The day and window to show - the slot the shop booked; the day the shop
  *  booked, with the courier's times when they are for that day; or the
  *  courier's own day and window when no day stands on the parcel.
  *
  *  `courierTimes: false` keeps the courier's DAY but not their times: what an
  *  email may say about a courier whose tracking page shows a holding window
- *  (lib/tracking/provisional-window.ts). */
+ *  (lib/tracking/provisional-window.ts).
+ *
+ *  `hours` trims whatever window comes out to the shop's delivery hours
+ *  (clampToDeliveryHours) - typed on the parcel or the courier's own alike,
+ *  since a window typed in is usually one read off the courier's email. Pass
+ *  it everywhere the times are shown or compared with what a customer was
+ *  told; only callers that read the day alone may leave it out. */
 export function deliveryBookingForShipment(
   shipment: {
     deliveryDate: string | null
@@ -106,7 +158,23 @@ export function deliveryBookingForShipment(
     deliveryWindowTo: Date | null
   } & DelayedParcel,
   timezone: string,
-  options: { courierTimes?: boolean } = {},
+  options: { courierTimes?: boolean; hours?: DeliveryHours | null } = {},
+): DeliveryBooking {
+  const booking = untrimmedBooking(shipment, timezone, options)
+  if (!booking.slotStart || !booking.slotEnd) return booking
+  return { date: booking.date, ...clampToDeliveryHours(booking.slotStart, booking.slotEnd, options.hours) }
+}
+
+function untrimmedBooking(
+  shipment: {
+    deliveryDate: string | null
+    deliverySlotStart: string | null
+    deliverySlotEnd: string | null
+    deliveryWindowFrom: Date | null
+    deliveryWindowTo: Date | null
+  } & DelayedParcel,
+  timezone: string,
+  options: { courierTimes?: boolean },
 ): DeliveryBooking {
   if (isDeliveryDate(shipment.deliveryDate ?? '')
     && isSlotTime(shipment.deliverySlotStart)
@@ -287,11 +355,17 @@ export function dispatchDeliveryVars(
      *  the day also says how many boxes to expect. */
     consignmentParcels?: ConsignmentParcel[] | null
   }>,
+  /** The shop's delivery hours, which every window is trimmed to
+   *  (clampToDeliveryHours). */
+  hours: DeliveryHours | null,
 ): DispatchDeliveryVars {
   const dated = shipments.filter((s) => isDeliveryDate(s.deliveryDate))
   const days = new Set(dated.map((s) => s.deliveryDate))
   const deliveryDay = dated.length > 0 && days.size === 1 ? formatDeliveryDay(dated[0]?.deliveryDate ?? '') : ''
-  const windows = new Set(dated.map((s) => formatDeliveryWindow(s.deliverySlotStart, s.deliverySlotEnd)))
+  const windows = new Set(dated.map((s) => {
+    const { slotStart, slotEnd } = clampToDeliveryHours(s.deliverySlotStart, s.deliverySlotEnd, hours)
+    return formatDeliveryWindow(slotStart, slotEnd)
+  }))
   const deliveryWindow = deliveryDay && windows.size === 1 ? ([...windows][0] ?? '') : ''
   return {
     deliveryDay,

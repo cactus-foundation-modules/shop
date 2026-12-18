@@ -19,7 +19,7 @@ import { pendingRequestUnits } from '@/modules/shop/lib/order-requests'
 import { ORDER_LINE_BATCH_MAX, ORDER_LINE_BATCH_MAX_MESSAGE } from '@/modules/shop/lib/order-line-limits'
 import { sendShipmentDispatchedEmail } from '@/modules/shop/lib/shipment-email'
 import { maybeSendUntoldCourierDay } from '@/modules/shop/lib/delivery-slot-email'
-import { deliveryBookingForShipment, formatDeliveryDay, isDeliveryDate, isSlotTime, nowInTimezone, slotMinutes } from '@/modules/shop/lib/delivery-slot'
+import { deliveryBookingForShipment, deliveryHoursFromConfig, formatDeliveryDay, isDeliveryDate, isSlotTime, nowInTimezone, slotMinutes } from '@/modules/shop/lib/delivery-slot'
 import { currentDelay, delayIsNewerThanStage } from '@/modules/shop/lib/delivery-delay'
 import { getSiteTimezone } from '@/lib/config/timezone.server'
 import type { ShpConfig } from '@/modules/shop/lib/config'
@@ -226,11 +226,12 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
         // order screen reads this rather than the typed columns, which are
         // empty on a courier-followed parcel and made it say "no time window
         // yet" about a window the customer had already been emailed.
-        booking: deliveryBookingForShipment(shipment, timezone),
+        booking: deliveryBookingForShipment(shipment, timezone, { hours: deliveryHoursFromConfig(config) }),
         // The same as an email would word it: without the courier's own times
         // where their tracking page shows a holding window (AIT). The edit
         // form judges "will this save email a new window?" against this.
         emailBooking: deliveryBookingForShipment(shipment, timezone, {
+          hours: deliveryHoursFromConfig(config),
           courierTimes: courierTimesEmailable(
             courier?.trackingSource,
             shipment.carrierOutForDelivery === true && !shipment.deliveredAt,

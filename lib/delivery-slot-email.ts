@@ -9,7 +9,9 @@ import { renderOrderItemsTable, type OrderEmailLine } from '@/modules/shop/lib/o
 import { orderItemEmailMedia } from '@/modules/shop/lib/order-item-email-media'
 import {
   bookedDayStands,
+  clampToDeliveryHours,
   deliveryBookingForShipment,
+  deliveryHoursFromConfig,
   formatDeliveryDay,
   formatDeliveryDayWhen,
   formatDeliveryWindow,
@@ -18,6 +20,7 @@ import {
   slotTimeFromInstant,
   toldWindowKey,
   wholeDayWindowDate,
+  type DeliveryHours,
 } from '@/modules/shop/lib/delivery-slot'
 import { courierFaqUrl, faqsForShipment } from '@/modules/shop/lib/courier-faqs'
 import { isStaleCarrierWindow } from '@/modules/shop/lib/delivery-delay'
@@ -48,8 +51,9 @@ function deliveryEmailParts(
   shipment: Pick<ShpShipment, 'deliveryDate' | 'deliverySlotStart' | 'deliverySlotEnd' | 'deliveryWindowFrom' | 'deliveryWindowTo'>,
   timezone: string,
   courierTimes: boolean,
+  hours: DeliveryHours | null,
 ): { day: string; dayWhen: string; window: string; slotStart: string; slotEnd: string; told: string } | null {
-  const booking = deliveryBookingForShipment(shipment, timezone, { courierTimes })
+  const booking = deliveryBookingForShipment(shipment, timezone, { courierTimes, hours })
   const day = formatDeliveryDay(booking.date)
   const window = formatDeliveryWindow(booking.slotStart, booking.slotEnd)
   if (!day || !window || !booking.slotStart || !booking.slotEnd) return null
@@ -120,8 +124,9 @@ export async function sendDeliverySlotEmail(params: {
 
   // A courier whose tracking page shows a holding window has only the times
   // on the parcel itself emailed (lib/tracking/provisional-window.ts).
-  const courierTimes = parcelCourierTimesEmailable(await getShopConfigCached(), shipment)
-  const parts = deliveryEmailParts(shipment, params.timezone, courierTimes)
+  const config = await getShopConfigCached()
+  const courierTimes = parcelCourierTimesEmailable(config, shipment)
+  const parts = deliveryEmailParts(shipment, params.timezone, courierTimes, deliveryHoursFromConfig(config))
   if (!parts) return
 
   await notifyOrderCustomer('DELIVERY_SLOT_CONFIRMED', order, {
@@ -380,9 +385,13 @@ async function maybeSendMovedDayEmail(
 ): Promise<boolean> {
   if (!parcel.slotNotifiedWindow || !reading.windowFrom || !reading.windowTo) return false
   const date = calendarDateIn(reading.windowFrom, timezone)
-  const start = slotTimeFromInstant(reading.windowFrom, timezone)
-  const end = slotTimeFromInstant(reading.windowTo, timezone)
-  if (isWholeDayWindow(start, end)) return false
+  const raw = [slotTimeFromInstant(reading.windowFrom, timezone), slotTimeFromInstant(reading.windowTo, timezone)] as const
+  if (isWholeDayWindow(raw[0], raw[1])) return false
+  // Trimmed to the shop's delivery hours, as the email itself will word it, so
+  // the record below matches what the customer reads.
+  const trimmed = clampToDeliveryHours(raw[0], raw[1], deliveryHoursFromConfig(await getShopConfigCached()))
+  const start = trimmed.slotStart ?? raw[0]
+  const end = trimmed.slotEnd ?? raw[1]
   // The one same-day change worth an email: a customer told only a deadline
   // ("by 17:00", Palletways' service time) whose courier has since planned the
   // round and given a real window ("between 08:24 and 10:24"). Once, because

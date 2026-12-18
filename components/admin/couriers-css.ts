@@ -29,6 +29,10 @@ export const couriersCss = `
 .scr-van-actions{display:flex;flex-wrap:wrap;gap:0.5rem;justify-content:flex-end}
 .scr-van .scr-name{display:flex;align-items:center}
 @media (max-width:40rem){.scr-van{flex-wrap:wrap}.scr-van-actions{width:100%;justify-content:flex-start}}
+/* Delivery hours: the From and To times under its hint. */
+.scr-hours{display:flex;flex-wrap:wrap;gap:0.75rem;margin-top:0.625rem}
+.scr-hours label{display:flex;align-items:center;gap:0.5rem;font-size:0.8125rem;color:var(--color-text-secondary)}
+.scr-hours input{width:auto}
 
 .scr-overlay{position:fixed;inset:0;z-index:10000;background:var(--color-overlay);display:flex;align-items:center;justify-content:center;padding:1rem}
 .scr-modal{background:var(--color-surface);color:var(--color-text);border:1px solid var(--color-border);border-radius:var(--radius-xl);width:100%;max-width:720px;max-height:min(90vh,920px);display:flex;flex-direction:column;box-shadow:var(--shadow-xl);overflow:hidden}

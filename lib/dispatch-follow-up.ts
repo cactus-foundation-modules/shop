@@ -5,7 +5,7 @@ import { resolveDpdConsignmentLinks } from '@/modules/shop/lib/tracking/dpd-cons
 import { applyOrderStatusChange } from '@/modules/shop/lib/order-status'
 import { hasFollowableTracking, sendTrackingAddedEmail } from '@/modules/shop/lib/tracking-added-email'
 import { sendDeliveryDayEmail, sendDeliverySlotEmail } from '@/modules/shop/lib/delivery-slot-email'
-import { deliveryBookingForShipment, isDeliveryDate, nowInTimezone, toldWindowKey } from '@/modules/shop/lib/delivery-slot'
+import { deliveryBookingForShipment, deliveryHoursFromConfig, isDeliveryDate, nowInTimezone, toldWindowKey, type DeliveryHours } from '@/modules/shop/lib/delivery-slot'
 import { currentDelay } from '@/modules/shop/lib/delivery-delay'
 import { sendDeliveryNewDateEmail } from '@/modules/shop/lib/delivery-delay-email'
 import { getSiteTimezone } from '@/lib/config/timezone.server'
@@ -135,7 +135,9 @@ export async function maybeSendSlotEmail(
   // A courier whose tracking page shows a holding window (AIT) has only typed
   // times emailed - by hand, or read out of their own email - never the
   // page's (lib/tracking/provisional-window.ts).
-  const courierTimes = parcelCourierTimesEmailable(await getShopConfigCached(), shipment)
+  const config = await getShopConfigCached()
+  const courierTimes = parcelCourierTimesEmailable(config, shipment)
+  const hours = deliveryHoursFromConfig(config)
   // A window the courier's own tracking moved after the email went - nothing
   // typed by hand, the courier's times for the parcel's own day - is news too
   // (order DW000219, a live ETA that shifted overnight). Only once told: the
@@ -144,7 +146,7 @@ export async function maybeSendSlotEmail(
   if (!typed && (!courierTimes || !shipment.slotNotifiedAt
     || deliveryBookingForShipment(shipment, timezone).date !== shipment.deliveryDate)) return false
   if (shipment.slotNotifiedAt) {
-    if (!windowMovedSinceTold(shipment, before, timezone, courierTimes)) return false
+    if (!windowMovedSinceTold(shipment, before, timezone, { courierTimes, hours })) return false
     await setSlotNotification(shipment.id, orderId, true)
   } else if (!(await claimSlotNotification(shipment.id, orderId))) {
     return false
@@ -159,6 +161,13 @@ export async function maybeSendSlotEmail(
   return true
 }
 
+/** How a window is read for comparing with what the customer was told: with
+ *  or without the courier's own times, and trimmed to the shop's delivery
+ *  hours - the hours are required, because the record of what went
+ *  (toldWindowKey) is the trimmed window, and an untrimmed reading would
+ *  "move" on every save. */
+export type WindowReading = { courierTimes: boolean; hours: DeliveryHours | null }
+
 /** Whether the window on the parcel now is not the one the customer was last
  *  emailed. Judged against the record of what went (migration 072); for a
  *  parcel told before that record, against `before`, and with neither, no. */
@@ -166,13 +175,13 @@ export function windowMovedSinceTold(
   after: ShpShipmentWithItems,
   before: ShpShipmentWithItems | undefined,
   timezone: string,
-  courierTimes = true,
+  options: WindowReading,
 ): boolean {
   if (after.slotNotifiedWindow) {
-    const now = toldWindowKey(deliveryBookingForShipment(after, timezone, { courierTimes }))
+    const now = toldWindowKey(deliveryBookingForShipment(after, timezone, options))
     return Boolean(now) && now !== after.slotNotifiedWindow
   }
-  return before ? bookingMoved(before, after, timezone, courierTimes) : false
+  return before ? bookingMoved(before, after, timezone, options) : false
 }
 
 /** Whether the day or window the customer would read off the parcel differs
@@ -183,10 +192,10 @@ export function bookingMoved(
   before: ShpShipmentWithItems,
   after: ShpShipmentWithItems,
   timezone: string,
-  courierTimes = true,
+  options: WindowReading,
 ): boolean {
-  const was = deliveryBookingForShipment(before, timezone, { courierTimes })
-  const now = deliveryBookingForShipment(after, timezone, { courierTimes })
+  const was = deliveryBookingForShipment(before, timezone, options)
+  const now = deliveryBookingForShipment(after, timezone, options)
   return was.date !== now.date || was.slotStart !== now.slotStart || was.slotEnd !== now.slotEnd
 }
 
