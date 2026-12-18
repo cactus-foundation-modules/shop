@@ -28,12 +28,12 @@ function formatEventTime(at: string): string {
 }
 
 export function ParcelTracking({ delivery }: { delivery: ParcelDelivery }) {
-  const { live, events, arrived } = delivery
+  const { live, events, arrived, carrier } = delivery
   // DPD keep their out-for-delivery flag after delivery, and stale stop counts
   // can still read as "on their way to you now". Once it has arrived, the
   // history is enough.
   const hasLive = !arrived && Boolean(live.round || live.yours)
-  if (!hasLive && events.length === 0) return null
+  if (!hasLive && events.length === 0 && !carrier) return null
 
   return (
     <div className="sod-tracking">
@@ -51,6 +51,30 @@ export function ParcelTracking({ delivery }: { delivery: ParcelDelivery }) {
               <span style={{ width: `${Math.round(live.fraction * 100)}%` }} />
             </div>
           )}
+        </div>
+      )}
+
+      {/* What the courier's own page says about the drop: their estimate,
+          the depot bringing it and how to reach them, and the load. The
+          depot's number is the one that can move a pallet on the day, and
+          until now it was only on the courier's site. Null once it has
+          arrived (lib/order-delivery.ts). */}
+      {carrier && (
+        <div className="sod-carrier">
+          {carrier.eta && <p className="sod-carrier-eta">Estimated arrival {carrier.eta}</p>}
+          {carrier.depotName && (
+            <p className="sod-carrier-depot">Delivering depot: {carrier.depotName}</p>
+          )}
+          {carrier.depotPhone && (
+            <p className="sod-carrier-phone">
+              To talk to them about the delivery, call{' '}
+              {carrier.depotTel
+                ? <a href={carrier.depotTel}>{carrier.depotPhone}</a>
+                : carrier.depotPhone}
+              {' '}with your tracking number to hand.
+            </p>
+          )}
+          {carrier.load && <p className="sod-carrier-load">{carrier.load}</p>}
         </div>
       )}
 

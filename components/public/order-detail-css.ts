@@ -291,6 +291,12 @@ export const ORDER_DETAIL_CSS = `
   border:1px solid var(--color-border);overflow:hidden}
 .sod-live-bar>span{display:block;height:100%;background:var(--color-primary);
   border-radius:999px}
+/* The courier's facts about the drop: estimate, depot, phone, load. */
+.sod-carrier{display:grid;gap:0.25rem;font-size:0.875rem}
+.sod-carrier>p{margin:0;color:var(--color-text-secondary)}
+.sod-carrier .sod-carrier-eta{font-weight:600;color:var(--color-text)}
+.sod-carrier a{color:var(--color-primary);font-weight:600;white-space:nowrap}
+.sod-carrier .sod-carrier-load{color:var(--color-text-muted)}
 .sod-history>summary{cursor:pointer;font-size:0.875rem;color:var(--color-text-secondary)}
 .sod-history>summary:hover{color:var(--color-text)}
 .sod-history-list{list-style:none;margin:0.5rem 0 0;padding:0;display:grid;gap:0.5rem;

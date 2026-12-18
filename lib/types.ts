@@ -3,6 +3,7 @@
 // source of truth; these types describe the camelCase shape callers see.
 
 import type { TrackingEvent } from '@/modules/shop/lib/tracking/reading'
+import type { CarrierDetails } from '@/modules/shop/lib/tracking/carrier-details'
 import type { ShpFaqSet } from '@/modules/shop/lib/faq'
 import type { ConsignmentParcel } from '@/modules/shop/lib/consignment-parcels'
 
@@ -869,6 +870,10 @@ export type ShpShipment = {
   trackingShortCode: string | null
   /** The courier's scan history in their own words, newest first. */
   trackingEvents: TrackingEvent[]
+  /** What the courier's page says about the delivery itself: depot and phone,
+   *  load, estimated arrival (migration 090). Optional so a parcel built by
+   *  hand reads as nothing known. */
+  carrierDetails?: CarrierDetails | null
   /** The courier's reference for the whole delivery, where it has been asked
    *  (migration 074). */
   consignmentNumber: string | null

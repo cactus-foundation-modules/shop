@@ -6,12 +6,13 @@ import {
   palletwaysStatusUrl,
   palletwaysUnlockRequest,
   parsePalletwaysDate,
+  parsePalletwaysFacts,
   parsePalletwaysStatus,
   readPalletwaysDetails,
   readPalletwaysStatus,
 } from '@/modules/shop/lib/tracking/palletways'
 import { openablePalletwaysLink, palletwaysTrackingId, palletwaysTrackingLink } from '@/modules/shop/lib/tracking/palletways-link'
-import { CARD_DELIVERED, CARD_FULL_DELIVERED, cardMoving } from '@/modules/shop/lib/tracking/__fixtures__/palletways-rebuilt'
+import { CARD_DELIVERED, CARD_FULL_DELIVERED, CARD_OUT_OPEN, cardMoving } from '@/modules/shop/lib/tracking/__fixtures__/palletways-rebuilt'
 
 // Their status table as tt_basic.php served it on 27 October 2026 for order
 // DW000246, trimmed to the table.
@@ -249,7 +250,7 @@ describe('the rebuilt page (late November 2026)', () => {
     expect(palletwaysPageHasHistory(CARD_DELIVERED)).toBe(false)
   })
 
-  it('reads the unlocked page: notes as history, the receipt, both pictures', () => {
+  it('reads the unlocked page: the timeline as history, the receipt, both pictures, the estimate', () => {
     const details = readPalletwaysDetails(CARD_FULL_DELIVERED, 'Europe/London', '17:00')
     expect(palletwaysPageHasHistory(CARD_FULL_DELIVERED)).toBe(true)
     expect(details?.stage).toBe('Delivered')
@@ -258,15 +259,61 @@ describe('the rebuilt page (late November 2026)', () => {
     expect(details?.receivedAt?.toISOString()).toBe('2026-11-26T10:12:00.000Z')
     expect(details?.photo?.url).toBe('https://track2.palletways.com/show_pod.php?fullsize=true&file=20261126101217_267_60052045327_pod_photo_1.jpg')
     expect(details?.deliveryNote?.url).toBe('https://track2.palletways.com/show_pod.php?fullsize=true&file=20261126101217_233_60052045327_sos_pod.tif')
+    // Their plain words, not the depot scans the notes hold.
     expect(details?.events.map((e) => e.text)).toEqual([
+      'Delivered',
+      'Out for delivery',
+      'Arrived at the delivering depot',
+    ])
+    expect(details?.etaAt?.toISOString()).toBe('2026-11-26T10:17:00.000Z')
+    expect(details?.windowFrom?.toISOString()).toBe('2026-11-26T09:17:00.000Z')
+    expect(details?.windowTo?.toISOString()).toBe('2026-11-26T11:17:00.000Z')
+  })
+
+  it('falls back to the notes as history where the page has no timeline', () => {
+    const noTimeline = CARD_FULL_DELIVERED.replace(/<ol class="timeline">[\s\S]*?<\/ol>/, '')
+    expect(readPalletwaysDetails(noTimeline, 'Europe/London', '17:00')?.events.map((e) => e.text)).toEqual([
       'POD Photo',
       'IMAGE SCANNED',
       'CLEAN POD: Alan @ 10:12 26/11/2026',
       'ETA: Estimated Delivery Time: 10:17 on 26/11/2026 Delivery Window: 09:17 - 11:17',
       'SCAN: Scanned onto vehicle AB12CDE at depot 59 C&D Route-12',
     ])
-    expect(details?.windowFrom?.toISOString()).toBe('2026-11-26T09:17:00.000Z')
-    expect(details?.windowTo?.toISOString()).toBe('2026-11-26T11:17:00.000Z')
+  })
+
+  it('keeps the "Today" and "Yesterday" rows, dated off their datetime', () => {
+    expect(readPalletwaysStatus(CARD_OUT_OPEN, 'Europe/London', '17:00').events).toEqual([
+      { at: '2026-12-18T09:25:00', location: '', text: 'Out for delivery' },
+      { at: '2026-12-17T21:09:00', location: 'Kent Pallets Ltd', text: 'Arrived at the delivering depot' },
+      { at: '2026-12-16T19:07:00', location: 'Midlands Haulage Ltd', text: 'At the collection depot' },
+    ])
+  })
+
+  it('dates a "Today" row by the shop\'s clock when the datetime is honest UTC', () => {
+    // 23:30 on the 1st of July in London is 22:30 UTC the same day; shown as
+    // the local time, the attribute's own clock disagrees with it.
+    const summer = CARD_OUT_OPEN.replace('datetime="2026-12-18T09:25:29+00:00">\n\t\t\t\tToday<br>09:25', 'datetime="2026-07-01T22:30:00+00:00">\n\t\t\t\tToday<br>23:30')
+    expect(readPalletwaysStatus(summer, 'Europe/London', '17:00').events[0]?.at).toBe('2026-07-01T23:30:00')
+  })
+
+  it('reads the consignment, load and delivering depot off the open page', () => {
+    expect(parsePalletwaysFacts(CARD_OUT_OPEN)).toEqual({
+      consignmentNumber: '983177',
+      units: 1,
+      weightKg: 392,
+      depotName: 'Kent Pallets Ltd',
+      depotPhone: '01632 960123',
+    })
+  })
+
+  it('reads the consignment and load off the old status table', () => {
+    expect(parsePalletwaysFacts(BASIC)).toEqual({
+      consignmentNumber: '974668',
+      units: 5,
+      weightKg: 1528,
+      depotName: null,
+      depotPhone: null,
+    })
   })
 
   it('takes "Signed by" off the card where there is no receipt row', () => {

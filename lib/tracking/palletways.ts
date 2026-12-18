@@ -36,6 +36,7 @@
 // same reason the GFS reader is. Anything it cannot make sense of comes back as
 // no stage, which the caller treats as nothing learned.
 
+import { ukPhone, type CarrierDetails } from '@/modules/shop/lib/tracking/carrier-details'
 import { courierInstant } from '@/modules/shop/lib/tracking/courier-clock'
 import { textOf } from '@/modules/shop/lib/tracking/html-text'
 import { EMPTY_READING, type TrackingEvent, type TrackingReading } from '@/modules/shop/lib/tracking/reading'
@@ -168,20 +169,102 @@ function parseStatusTable(html: string): PalletwaysStatus | null {
 /** The rebuilt page's journey timeline, newest first, as their own words.
  *  The time is read off the text they show ('26/11/2026<br>10:12'), not the
  *  datetime attribute, whose offset would make it something other than the
- *  courier's wall clock - see TrackingEvent.at. */
-function timelineEvents(html: string): TrackingEvent[] {
+ *  courier's wall clock - see TrackingEvent.at.
+ *
+ *  Anything from today or yesterday is shown as 'Today<br>09:25', with no
+ *  date. Until December 2026 those rows were dropped, which left the history
+ *  missing exactly the scans a customer looks for. Their day comes off the
+ *  datetime attribute instead: its own date where its clock agrees with the
+ *  one shown (so it is the courier's wall clock, whatever offset it claims),
+ *  else the attribute's instant read in the shop's timezone. */
+function timelineEvents(html: string, timezone: string): TrackingEvent[] {
   const events: TrackingEvent[] = []
   for (const item of html.matchAll(/<li[^>]*class=["'][^"']*\btimeline__item\b[^"']*["'][^>]*>([\s\S]*?)<\/li>/gi)) {
     const body = item[1] ?? ''
     const title = textOf(/class=["'][^"']*\btimeline__title\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/i.exec(body)?.[1] ?? '')
     const place = textOf(/class=["'][^"']*\btimeline__place\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/i.exec(body)?.[1] ?? '')
-    const shown = textOf(/<time[^>]*>([\s\S]*?)<\/time>/i.exec(body)?.[1] ?? '')
-    const m = /^(\d{1,2}\/\d{1,2}\/\d{4})\s+(\d{2}:\d{2})$/.exec(shown)
-    const at = m ? noteAt(m[1] ?? '', m[2] ?? '') : null
+    const timeTag = /<time([^>]*)>([\s\S]*?)<\/time>/i.exec(body)
+    const shown = textOf(timeTag?.[2] ?? '')
+    const dated = /^(\d{1,2}\/\d{1,2}\/\d{4})\s+(\d{2}:\d{2})$/.exec(shown)
+    const relative = /^(?:today|yesterday)\s+(\d{2}:\d{2})$/i.exec(shown)
+    const at = dated
+      ? noteAt(dated[1] ?? '', dated[2] ?? '')
+      : relative
+        ? relativeAt(relative[1] ?? '', timeTag?.[1] ?? '', timezone)
+        : null
     if (!title || !at) continue
     events.push({ at, location: place, text: title })
   }
   return events
+}
+
+/** A 'Today 09:25' row's wall clock, dated off its datetime attribute. */
+function relativeAt(time: string, attributes: string, timezone: string): string | null {
+  if (!HHMM.test(time)) return null
+  const stamp = /datetime=["'](\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2})?([^"']*)["']/i.exec(attributes)
+  if (!stamp) return null
+  const [, day = '', clock = '', offset = ''] = stamp
+  if (clock === time) return `${day}T${time}:00`
+  const instant = new Date(`${day}T${clock}:00${offset || 'Z'}`)
+  if (Number.isNaN(instant.getTime())) return null
+  const local = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(instant)
+  return /^\d{4}-\d{2}-\d{2}$/.test(local) ? `${local}T${time}:00` : null
+}
+
+/**
+ * What the page says about the delivery itself (carrier-details.ts): the
+ * consignment number, how many pallets and what they weigh, and the depot
+ * bringing it with their phone number. All on the open page, the rebuilt one
+ * and the old table both, so it is read whichever page came back.
+ */
+export function parsePalletwaysFacts(html: string): Omit<CarrierDetails, 'etaAt'> {
+  const meta = textOf(/<p[^>]*class=["'][^"']*\bstatus__meta\b[^"']*["'][^>]*>([\s\S]*?)<\/p>/i.exec(html)?.[1] ?? '')
+  const table = statusTableCells(html)
+
+  const consignment = /Consignment Number:\s*(\d+)/i.exec(meta)?.[1]
+    ?? (/^\d+$/.test(table.consignment) ? table.consignment : null)
+
+  // 'Units: 1 · 392 kg' on the rebuilt page, '5 @ 1528.00kg' on the old one.
+  const load = /Units:\s*(\d+)\s*(?:·|&middot;|-)?\s*([\d.,]+)\s*kg/i.exec(meta)
+    ?? /^(\d+)\s*@\s*([\d.,]+)\s*kg$/i.exec(table.units)
+  const units = load ? Number(load[1]) : null
+  const weight = load ? Number((load[2] ?? '').replace(/,/g, '')) : null
+
+  const help = /<section[^>]*class=["'][^"']*\bhelp\b[^"']*["'][^>]*>([\s\S]*?)<\/section>/i.exec(html)?.[1] ?? ''
+  const depot = textOf(/class=["'][^"']*\bhelp__depot\b[^"']*["'][^>]*>([\s\S]*?)<\/p>/i.exec(help)?.[1] ?? '')
+  const phone = textOf(/<a[^>]*href=["']tel:[^"']*["'][^>]*>([\s\S]*?)<\/a>/i.exec(help)?.[1] ?? '')
+
+  return {
+    consignmentNumber: consignment || null,
+    units: units !== null && Number.isFinite(units) && units > 0 ? units : null,
+    weightKg: weight !== null && Number.isFinite(weight) && weight > 0 ? Math.round(weight) : null,
+    depotName: depot || null,
+    depotPhone: ukPhone(phone),
+  }
+}
+
+/** The old status table's consignment and units cells, by header name. */
+function statusTableCells(html: string): { consignment: string; units: string } {
+  let header: string[] | null = null
+  for (const row of html.matchAll(ROW)) {
+    const cells: string[] = []
+    for (const cell of (row[1] ?? '').matchAll(CELL)) cells.push(textOf(cell[1] ?? '').trim())
+    if (!header) {
+      if (cells.some((c) => /^status$/i.test(c))) header = cells
+      continue
+    }
+    const at = (pattern: RegExp) => {
+      const index = (header as string[]).findIndex((c) => pattern.test(c))
+      return index >= 0 ? cells[index] ?? '' : ''
+    }
+    return { consignment: at(/^consignment number$/i), units: at(/^units$/i) }
+  }
+  return { consignment: '', units: '' }
 }
 
 /**
@@ -208,7 +291,7 @@ export function readPalletwaysStatus(html: string, timezone: string, dueBy: stri
   return {
     ...EMPTY_READING,
     stage: row.status,
-    events: timelineEvents(html),
+    events: timelineEvents(html, timezone),
     windowFrom: windowFrom && windowTo ? windowFrom : null,
     windowTo: windowFrom && windowTo ? windowTo : null,
     delivered: delivered ? true : null,
@@ -227,6 +310,9 @@ export type PalletwaysDetails = TrackingReading & {
   /** The delivery note with the receiver's name and signature on it - the
    *  signed paperwork, which is what "proof of delivery" means to a haulier. */
   deliveryNote: PalletwaysProofImage | null
+  /** Their estimated arrival ("Estimated Delivery Time: 10:17"), off the
+   *  newest ETA note for the day it is due. */
+  etaAt: Date | null
 }
 
 /** One row of their notes table: the type, the comments cell as HTML (it
@@ -346,15 +432,19 @@ export function readPalletwaysDetails(html: string, timezone: string, dueBy: str
   const etaTo = eta && etaFrom ? courierInstant(`${eta.date}T${eta.to}:00`, timezone) : null
   const window = etaFrom && etaTo ? { windowFrom: etaFrom, windowTo: etaTo } : {}
 
-  // The notes are the fuller history; the rebuilt page's timeline stands in
-  // where there are none. The receipt row's name wins over the card's
-  // "Signed by", which is the same name with no row behind it.
+  // The rebuilt page's timeline is the history the customer reads: their own
+  // plain words ("Arrived at the delivering depot", with the depot's name).
+  // The notes are depot scans ("Baychecked at depot 95 B005E2EC5F by user
+  // D095-RF8") and stand in only where there is no timeline - the old details
+  // page. The receipt row's name wins over the card's "Signed by", which is
+  // the same name with no row behind it.
   return {
     ...base,
     ...window,
-    events: events.length > 0 ? events : base.events,
+    events: base.events.length > 0 ? base.events : events,
     receivedBy: receivedBy ?? base.receivedBy,
     receivedAt: receivedBy !== null ? receivedAt : base.receivedAt,
+    etaAt: eta && etaFrom ? courierInstant(`${eta.date}T${eta.time}:00`, timezone) : null,
     photo,
     deliveryNote,
   }

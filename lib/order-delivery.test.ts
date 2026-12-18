@@ -1,6 +1,6 @@
 import { newConsignmentParcel } from '@/modules/shop/lib/consignment-parcels'
 import { describe, it, expect } from 'vitest'
-import { parcelDelivery, railDelivery, type ParcelDelivery } from '@/modules/shop/lib/order-delivery'
+import { carrierFacts, parcelDelivery, railDelivery, type ParcelDelivery } from '@/modules/shop/lib/order-delivery'
 import { orderProgressSteps } from '@/modules/shop/lib/order-progress'
 import type { ShpShipmentWithItems } from '@/modules/shop/lib/types'
 
@@ -360,6 +360,7 @@ const booked = (id: string, date: string, phase: 'upcoming' | 'passed'): ParcelD
   trackingHint: '',
   live: { round: '', yours: '', fraction: null },
   events: [],
+  carrier: null,
   faqs: [],
 })
 
@@ -634,5 +635,40 @@ describe('parcelDelivery with a reported delay, after the window', () => {
     const tomorrow = booked('b', '2026-09-11', 'upcoming')
     expect(railDelivery([waiting, tomorrow])?.shipmentId).toBe('b')
     expect(railDelivery([waiting])?.shipmentId).toBe('a')
+  })
+})
+
+describe('carrierFacts', () => {
+  const details = {
+    consignmentNumber: '983177',
+    units: 1,
+    weightKg: 392,
+    depotName: 'Kent Pallets Ltd',
+    depotPhone: '01632 960123',
+    etaAt: '2026-12-18T10:17:00.000Z',
+  }
+  const morning = new Date('2026-12-18T09:45:00.000Z')
+
+  it('words the estimate, the depot and the load while it is out today', () => {
+    expect(carrierFacts(details, { outForDelivery: true, arrived: false, now: morning, timezone: 'Europe/London' })).toEqual({
+      eta: 'about 10.17am',
+      depotName: 'Kent Pallets Ltd',
+      depotPhone: '01632 960123',
+      depotTel: 'tel:+441632960123',
+      load: '1 pallet, 392 kg',
+    })
+  })
+
+  it('keeps the estimate back unless it is out, and for today', () => {
+    const notOut = carrierFacts(details, { outForDelivery: false, arrived: false, now: morning, timezone: 'Europe/London' })
+    expect(notOut?.eta).toBe('')
+    expect(notOut?.depotName).toBe('Kent Pallets Ltd')
+    const nextDay = carrierFacts(details, { outForDelivery: true, arrived: false, now: new Date('2026-12-19T09:00:00.000Z'), timezone: 'Europe/London' })
+    expect(nextDay?.eta).toBe('')
+  })
+
+  it('says nothing once it has arrived, or when the courier said nothing', () => {
+    expect(carrierFacts(details, { outForDelivery: false, arrived: true, now: morning, timezone: 'Europe/London' })).toBeNull()
+    expect(carrierFacts(null, { outForDelivery: true, arrived: false, now: morning, timezone: 'Europe/London' })).toBeNull()
   })
 })

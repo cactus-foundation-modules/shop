@@ -3,8 +3,10 @@ import {
   deliveryHoursFromConfig,
   deliveryProgress,
   formatDeliveryDayRelative,
+  formatClockTime,
   formatDeliveryWindowSpoken,
   nowInTimezone,
+  slotTimeFromInstant,
   type DeliveryProgress,
 } from '@/modules/shop/lib/delivery-slot'
 import { boxesStillToCome } from '@/modules/shop/lib/consignment-parcels'
@@ -14,6 +16,7 @@ import { courierAloneSaysArrived, failedReason, stageMeaning } from '@/modules/s
 import { safeTrackingUrl } from '@/modules/shop/lib/tracking-url'
 import { liveProgress, type LiveProgress } from '@/modules/shop/lib/tracking/live-line'
 import type { TrackingEvent } from '@/modules/shop/lib/tracking/reading'
+import { telHref, type CarrierDetails } from '@/modules/shop/lib/tracking/carrier-details'
 import type { ShpConfig } from '@/modules/shop/lib/config'
 import type { ShpDeliveryDelay, ShpShipmentWithItems } from '@/modules/shop/lib/types'
 import { currentDelay, delayIsNewerThanStage, delayNoteForCustomer } from '@/modules/shop/lib/delivery-delay'
@@ -83,7 +86,53 @@ export type ParcelDelivery = {
   live: LiveProgress
   /** The courier's own history for this parcel, newest first. */
   events: TrackingEvent[]
+  /** What the courier's page says about the delivery itself, worded. Null
+   *  when it says none of it, and once the parcel has arrived. */
+  carrier: CarrierFacts | null
   faqs: ShpCourier['faqs']
+}
+
+export type CarrierFacts = {
+  /** "about 10.17am" - the courier's own estimate, only while it is out today. */
+  eta: string
+  /** The depot bringing it. '' for none. */
+  depotName: string
+  /** '01634 270999', and its tel: link ('' where it is not a UK number). */
+  depotPhone: string
+  depotTel: string
+  /** "1 pallet, 392 kg". '' for none. */
+  load: string
+}
+
+/**
+ * The courier's facts about the delivery, as the customer reads them.
+ *
+ * The estimate shows only while the parcel is out and the estimate is for
+ * today: yesterday's plan for a missed attempt, or this morning's for a drop
+ * that has happened, would be a time about nothing.
+ */
+export function carrierFacts(
+  details: CarrierDetails | null | undefined,
+  input: { outForDelivery: boolean; arrived: boolean; now: Date; timezone: string },
+): CarrierFacts | null {
+  if (!details || input.arrived) return null
+  const eta = details.etaAt ? new Date(details.etaAt) : null
+  const etaToday = eta && !Number.isNaN(eta.getTime()) && input.outForDelivery
+    && nowInTimezone(eta, input.timezone).date === nowInTimezone(input.now, input.timezone).date
+  const clock = etaToday && eta ? formatClockTime(slotTimeFromInstant(eta, input.timezone)) : ''
+  const units = details.units
+  const load = [
+    units ? `${units} ${units === 1 ? 'pallet' : 'pallets'}` : '',
+    details.weightKg ? `${details.weightKg.toLocaleString('en-GB')} kg` : '',
+  ].filter(Boolean).join(', ')
+  const facts: CarrierFacts = {
+    eta: clock ? `about ${clock}` : '',
+    depotName: details.depotName?.trim() ?? '',
+    depotPhone: details.depotPhone?.trim() ?? '',
+    depotTel: telHref(details.depotPhone),
+    load,
+  }
+  return facts.eta || facts.depotName || facts.depotPhone || facts.load ? facts : null
 }
 
 export type DeliveryRearrange = {
@@ -219,6 +268,7 @@ export function parcelDelivery(
         })
       : { round: '', yours: '', fraction: null },
     events: shipment.trackingEvents,
+    carrier: carrierFacts(shipment.carrierDetails, { outForDelivery, arrived, now, timezone }),
     faqs: faqsForShipment(config, shipment),
   }
 }

@@ -43,12 +43,14 @@ import {
   palletwaysRequestHeaders,
   palletwaysStatusUrl,
   palletwaysUnlockRequest,
+  parsePalletwaysFacts,
   readPalletwaysDetails,
   readPalletwaysStatus,
   type PalletwaysDetails,
 } from '@/modules/shop/lib/tracking/palletways'
 import { getOrderDeliveryPostcode } from '@/modules/shop/lib/db/orders'
 import { palletwaysTrackingId } from '@/modules/shop/lib/tracking/palletways-link'
+import { hasCarrierDetails, type CarrierDetails } from '@/modules/shop/lib/tracking/carrier-details'
 import { EMPTY_READING, type TrackingReading } from '@/modules/shop/lib/tracking/reading'
 import type { ShpCourier } from '@/modules/shop/lib/courier-faqs'
 import type { ShpShipment } from '@/modules/shop/lib/types'
@@ -93,6 +95,11 @@ export type ParcelReading = TrackingReading & {
    *  page names a day with no time yet (Multidrop's "Date Scheduled"). A
    *  courier with a window says the day through that instead. */
   scheduledDate: string | null
+  /** What the courier's page says about the delivery itself - the depot
+   *  bringing it and their number, the load, the estimated arrival
+   *  (carrier-details.ts). Palletways only so far; null from everyone else
+   *  and on a read that learned none of it. */
+  carrierDetails: CarrierDetails | null
 }
 
 export type ConsignmentReading = {
@@ -115,6 +122,7 @@ const EMPTY_PARCEL_READING: ParcelReading = {
   destinationLng: null,
   consignment: null,
   scheduledDate: null,
+  carrierDetails: null,
 }
 
 /** `form`, where given, is posted as a form (a courier's own lookup box); a
@@ -462,11 +470,12 @@ async function readPalletways(parcel: ShpShipment, dueBy: string, timezone: stri
       () => fetchText(unlock.url, headers, unlock.body),
       () => fetchText(palletwaysDetailsUrl(id, postcode), headers),
     ]
-    let partial: PalletwaysDetails | null = null
+    let partial: (PalletwaysDetails & { facts: ReturnType<typeof parsePalletwaysFacts> }) | null = null
     for (const ask of asks) {
       const html = await ask()
-      const details = html ? readPalletwaysDetails(html, timezone, dueBy) : null
-      if (!html || !details) continue
+      const read = html ? readPalletwaysDetails(html, timezone, dueBy) : null
+      if (!html || !read) continue
+      const details = { ...read, facts: parsePalletwaysFacts(html) }
       if (palletwaysPageHasHistory(html)) {
         partial = details
         break
@@ -474,10 +483,12 @@ async function readPalletways(parcel: ShpShipment, dueBy: string, timezone: stri
       partial ??= details
     }
     if (partial) {
-      const { photo, deliveryNote, ...reading } = partial
+      const { photo, deliveryNote, etaAt, facts, ...reading } = partial
+      const details = { ...facts, etaAt: etaAt ? etaAt.toISOString() : null }
       return {
         ...EMPTY_PARCEL_READING,
         ...reading,
+        carrierDetails: hasCarrierDetails(details) ? details : null,
         // The signed delivery note goes where a signature goes; the photograph
         // of the pallet goes beside it.
         proofImage: deliveryNote ? { ...deliveryNote, headers } : null,
@@ -491,7 +502,10 @@ async function readPalletways(parcel: ShpShipment, dueBy: string, timezone: stri
   const html = await fetchText(palletwaysStatusUrl(id))
   if (!html) return null
   const reading = readPalletwaysStatus(html, timezone, dueBy)
-  return reading.stage ? { ...EMPTY_PARCEL_READING, ...reading } : null
+  const details = { ...parsePalletwaysFacts(html), etaAt: null }
+  return reading.stage
+    ? { ...EMPTY_PARCEL_READING, ...reading, carrierDetails: hasCarrierDetails(details) ? details : null }
+    : null
 }
 
 /**

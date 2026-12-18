@@ -1,4 +1,5 @@
 import {
+  recordCarrierDetails,
   recordCarrierReading,
   recordConsignment,
   recordDeliveryPhoto,
@@ -84,6 +85,11 @@ export async function storeParcelReading(
     driverName: reading.driverName,
     outForDelivery: delivered ? false : reading.outForDelivery,
   })
+
+  // The depot, the load and the courier's estimated arrival, where their page
+  // prints them. A read without them leaves the last good ones in place.
+  // Before the emails below, which re-read the parcel and name the depot.
+  if (reading.carrierDetails) await recordCarrierDetails(parcel.id, reading.carrierDetails)
 
   // A delayed parcel's new day, booked by the courier, is the 'new date'
   // email the delay promised rather than the ordinary window one. A courier

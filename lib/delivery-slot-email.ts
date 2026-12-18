@@ -91,6 +91,12 @@ export async function parcelEmailVars(
   const faqs = faqsForShipment(config, shipment)
   const faqUrl = faqs.length > 0 ? courierFaqUrl(orderUrl) : ''
   const carrier = shipment.carrier?.trim() ?? ''
+  // The depot bringing it and their number, where the courier's page prints
+  // them (lib/tracking/carrier-details.ts). Both or neither: a name with no
+  // number gives the customer nothing to do with it.
+  const depotName = shipment.carrierDetails?.depotName?.trim() ?? ''
+  const depotPhone = shipment.carrierDetails?.depotPhone?.trim() ?? ''
+  const hasDepot = Boolean(depotName && depotPhone)
 
   return {
     orderNumber: order.orderNumber,
@@ -102,6 +108,9 @@ export async function parcelEmailVars(
     // The day email's "as soon as the courier gives us one", for a parcel
     // with no courier named. Core's {{#if}} has no else.
     noCarrier: carrier ? 'false' : 'true',
+    depotName: hasDepot ? depotName : '',
+    depotPhone: hasDepot ? depotPhone : '',
+    hasDepot: hasDepot ? 'true' : 'false',
     faqUrl,
     hasFaq: faqUrl ? 'true' : 'false',
     shopName: config.shopTitle || 'Shop',

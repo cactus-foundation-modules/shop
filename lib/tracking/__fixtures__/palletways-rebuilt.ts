@@ -144,3 +144,65 @@ export const CARD_FULL_DELIVERED = header('delivered', 'Delivered', '26/11/2026,
 export function cardMoving(tone: string, title: string, when: string): string {
   return header(tone, title, when)
 }
+
+/** The open page for a pallet out for delivery, as index.php served it on 18
+ *  December 2026: the meta line under the progress steps, a timeline whose
+ *  recent rows say "Today" and "Yesterday" rather than a date, and the
+ *  delivering depot's help card. Depot names and the phone number changed. */
+export const CARD_OUT_OPEN = `
+<section class="card status status--out">
+	<div class="status__main">
+		<div class="status__text">
+			<p class="status__eyebrow">Palletways Tracking ID <strong>60052758307</strong></p>
+			<h1 class="status__title">Out for delivery</h1>
+		</div>
+		<div class="status__eta">
+			<span class="status__eta-label">Estimated delivery</span>
+			<span class="status__eta-day">Today</span>
+			<span class="status__eta-time">09:17 – 11:17</span>
+		</div>
+	</div>
+	<p class="status__meta">
+		<span>Consignment Number: <strong>983177</strong></span>
+		<span>Units: <strong>1</strong> · 392 kg</span>
+		<span>Delivery</span>
+	</p>
+</section>
+<section class="card">
+	<h2 class="card__title">Journey</h2>
+	<ol class="timeline">
+		<li class="timeline__item is-latest">
+			<span class="timeline__dot" aria-hidden="true"></span>
+			<div class="timeline__body">
+				<span class="timeline__title">Out for delivery</span>
+			</div>
+			<time class="timeline__time" datetime="2026-12-18T09:25:29+00:00">
+				Today<br>09:25							</time>
+		</li>
+		<li class="timeline__item">
+			<span class="timeline__dot" aria-hidden="true"></span>
+			<div class="timeline__body">
+				<span class="timeline__title">Arrived at the delivering depot</span>
+				<span class="timeline__place">Kent Pallets Ltd</span>							</div>
+			<time class="timeline__time" datetime="2026-12-17T21:09:04+00:00">
+				Yesterday<br>21:09							</time>
+		</li>
+		<li class="timeline__item">
+			<span class="timeline__dot" aria-hidden="true"></span>
+			<div class="timeline__body">
+				<span class="timeline__title">At the collection depot</span>
+				<span class="timeline__place">Midlands Haulage Ltd</span>							</div>
+			<time class="timeline__time" datetime="2026-12-16T19:07:40+00:00">
+				16/12/2026<br>19:07							</time>
+		</li>
+	</ol>
+</section>
+<aside class="layout__side">
+	<section class="card help">
+		<h2 class="card__title">Questions about your delivery?</h2>
+		<p>Please contact the delivering depot:</p>
+		<p class="help__depot"><strong>Kent Pallets Ltd</strong></p>
+		<p><a class="help__link" href="tel:004401632960123">0044 01632960123</a></p>
+		<p class="small muted">Please have your tracking ID ready.</p>
+	</section>
+</aside>`

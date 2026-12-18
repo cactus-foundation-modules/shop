@@ -1,5 +1,6 @@
 import { trackingEventsSchema, type TrackingEvent } from '@/modules/shop/lib/tracking/reading'
 import type { ConsignmentParcel } from '@/modules/shop/lib/consignment-parcels'
+import { parseCarrierDetails, type CarrierDetails } from '@/modules/shop/lib/tracking/carrier-details'
 import { parseConsignmentParcels } from '@/modules/shop/lib/consignment-parcels-schema'
 import { prisma } from '@/lib/db/prisma'
 import { Prisma } from '@prisma/client'
@@ -80,6 +81,8 @@ function mapShipment(r: Record<string, unknown>): ShpShipment {
     // does not look like a history reads as no history, which is what the page
     // renders for every parcel that has never had one.
     trackingEvents: trackingEventsSchema.safeParse(r.tracking_events).data ?? [],
+    // Migration 090. Checked on the way out like the history.
+    carrierDetails: parseCarrierDetails(r.carrier_details),
     // Migration 074. Checked on the way out like the history above.
     consignmentNumber: (r.consignment_number as string | null) ?? null,
     consignmentParcels: parseConsignmentParcels(r.consignment_parcels),
@@ -1221,6 +1224,22 @@ export async function recordTrackingPageDetails(shipmentId: string, input: {
         "drops_away" = ${input.dropsAway}::int,
         "destination_lat" = COALESCE(${input.destinationLat}::text, "destination_lat"),
         "destination_lng" = COALESCE(${input.destinationLng}::text, "destination_lng"),
+        "updated_at" = CURRENT_TIMESTAMP
+    WHERE "id" = ${shipmentId}
+  `
+}
+
+/**
+ * What the courier's page said about the delivery itself (migration 090).
+ *
+ * Only called with a reading that carried some of it, and written whole: the
+ * newest page is the truth about the depot and the load, and a field it has
+ * stopped printing is one we no longer know.
+ */
+export async function recordCarrierDetails(shipmentId: string, details: CarrierDetails): Promise<void> {
+  await prisma.$executeRaw`
+    UPDATE "shp_shipments"
+    SET "carrier_details" = ${JSON.stringify(details)}::jsonb,
         "updated_at" = CURRENT_TIMESTAMP
     WHERE "id" = ${shipmentId}
   `
